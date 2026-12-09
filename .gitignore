@@ -1,0 +1,9 @@
+.deepgram_key
+.env
+__pycache__/
+*.pyc
+debug-*.webm
+debug-*.json
+debug-*.wav
+sample.wav
+sample.webm

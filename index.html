@@ -92,6 +92,7 @@ const $ = id => document.getElementById(id);
 const STORAGE = {history:"voxtex_history_v1", phrases:"voxtex_phrases_v1", settings:"voxtex_settings_v1", welcomed:"voxtex_welcomed_v1"};
 let recognition = null, listening = false, currentSession = null, interimNode = null, voices = [];
 let sessionMessages = [];
+  let mediaRecorder = null, mediaStream = null, audioChunks = [];
 const defaults = ["Halo","Tolong bicara pelan-pelan","Bisa diulang?","Saya tuli, mohon tuliskan jika perlu","Terima kasih","Berapa harganya?","Di mana toilet?"];
 const safeRead = (key, fallback) => { try { const v=localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } };
 const safeWrite = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch(e) { showNotice("Penyimpanan perangkat penuh. Hapus sebagian riwayat."); } };
@@ -124,37 +125,73 @@ function saveSession(){
  currentSession=null; sessionMessages=[];
 }
 function stopRecognition(){
- if(recognition){try{recognition.onend=null;recognition.stop();}catch(e){}}
- recognition=null; setListening(false);
+ if(mediaRecorder && mediaRecorder.state === 'recording'){
+   mediaRecorder.stop();
+ } else {
+   if(mediaStream) mediaStream.getTracks().forEach(t=>t.stop());
+   mediaStream=null; mediaRecorder=null; setListening(false);
+ }
 }
-function startRecognition(){
+async function startRecognition(){
  hideNotice();
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){showNotice("Browser ini belum mendukung pengenalan suara. Coba Google Chrome terbaru. Kamu tetap bisa menggunakan fitur teks menjadi suara.");return;}
- if(!window.isSecureContext){showNotice("Akses mikrofon memerlukan HTTPS atau localhost. Jalankan melalui server lokal atau hosting HTTPS.");return;}
- if(listening){stopRecognition();saveSession();return;}
+ if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder){
+   showNotice('Browser belum mendukung perekaman audio. Gunakan Chrome terbaru.'); return;
+ }
+ if(!window.isSecureContext){
+   showNotice('Mikrofon memerlukan HTTPS atau localhost.'); return;
+ }
+ if(listening){stopRecognition();return;}
  createSession();
  try{
-  recognition=new SR(); recognition.lang="id-ID"; recognition.continuous=true; recognition.interimResults=true; recognition.maxAlternatives=1;
-  recognition.onstart=()=>setListening(true);
-  recognition.onresult=(event)=>{
-   let interim="";
-   for(let i=event.resultIndex;i<event.results.length;i++){
-    const text=event.results[i][0].transcript;
-    if(event.results[i].isFinal){addMessage(text,"Pembicara 1");}
-    else interim+=text;
-   }
-   interimNode?.remove(); interimNode=null;
-   if(interim){interimNode=document.createElement("div");interimNode.className="message theirs interim";interimNode.textContent=interim;$("transcript").append(interimNode);$("transcript").scrollTop=$("transcript").scrollHeight;}
-  };
-  recognition.onerror=(event)=>{
-   const messages={"not-allowed":"Izin mikrofon ditolak. Aktifkan izin mikrofon untuk situs ini melalui pengaturan browser.","service-not-allowed":"Layanan pengenalan suara tidak diizinkan oleh browser.","network":"Koneksi bermasalah. Web Speech API membutuhkan internet.","no-speech":"Belum ada suara terdeteksi. Sesi tetap dicoba berjalan."};
-   showNotice(messages[event.error]||("Pengenalan suara mengalami kendala: "+event.error));
-   if(event.error==="not-allowed"||event.error==="service-not-allowed")setListening(false);
-  };
-  recognition.onend=()=>{if(listening){try{recognition.start();}catch(e){setListening(false);}}};
-  recognition.start();
- }catch(e){showNotice("Tidak dapat memulai mikrofon: "+e.message);setListening(false);}
+   mediaStream=await navigator.mediaDevices.getUserMedia({audio:true});
+   audioChunks=[];
+   const type=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':'';
+   mediaRecorder=type?new MediaRecorder(mediaStream,{mimeType:type}):new MediaRecorder(mediaStream);
+   mediaRecorder.ondataavailable=e=>{if(e.data?.size)audioChunks.push(e.data);};
+   mediaRecorder.onstop=async()=>{
+     setListening(false);
+     showNotice('Audio sedang diproses AI...');
+     const blob=new Blob(audioChunks,{type:mediaRecorder?.mimeType||'audio/webm'});
+     mediaStream?.getTracks().forEach(t=>t.stop());
+     mediaStream=null;mediaRecorder=null;
+     if(!blob.size){showNotice('Rekaman kosong. Coba lagi.');return;}
+     try{
+       const form=new FormData();
+       form.append('audio',blob,'voxtex.webm');
+       const res=await fetch('./record.php',{method:'POST',body:form});
+       const data=await res.json();
+       if(!res.ok||!data.success)throw new Error(data.error||'Deepgram gagal.');
+       const segments=data.segments||[];
+       if(segments.length){
+         let speaker=null,words=[];
+         const flush=()=>{if(words.length)addMessage(words.join(' '),speaker===null?'Pembicara belum dikenali':'Pembicara '+(Number(speaker)+1));};
+         for(const item of segments){
+           const next=item.speaker??null;
+           if(words.length&&next!==speaker){flush();words=[];}
+           speaker=next;
+           if(item.text)words.push(item.text);
+         }
+         flush();
+       }else if(data.transcript){
+         addMessage(data.transcript,'Pembicara belum dikenali');
+       }else{
+         showNotice('Tidak ada ucapan yang terdeteksi.');
+       }
+       saveSession();
+       const arch=data.diarize_info?.arch ?? 'tidak tersedia';
+       const confidence=data.segments.map(x=>x.speaker_confidence).filter(x=>typeof x==='number');
+       const avg=confidence.length?(confidence.reduce((a,b)=>a+b,0)/confidence.length).toFixed(3):'tidak tersedia';
+       showNotice('Kata: '+(data.speaker_count??0)+' pembicara '+JSON.stringify(data.speaker_ids??[])+' | Segmen: '+(data.utterance_count??0)+' | ID segmen: '+JSON.stringify(data.utterance_speakers??[])+' | Arsitektur: '+arch+' | Confidence: '+avg);
+     }catch(e){showNotice('Gagal memproses audio: '+e.message);}
+     audioChunks=[];
+   };
+   mediaRecorder.start();
+   setListening(true);
+ }catch(e){
+   mediaStream?.getTracks().forEach(t=>t.stop());
+   mediaStream=null;mediaRecorder=null;setListening(false);
+   showNotice('Tidak dapat mengakses mikrofon: '+e.message);
+ }
 }
 function loadVoices(){
  voices=window.speechSynthesis?window.speechSynthesis.getVoices():[];
