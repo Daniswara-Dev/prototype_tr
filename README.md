@@ -23,7 +23,7 @@ vextex/
 ├── serve.sh                    # Server lokal HTTP, hanya 127.0.0.1
 ├── scripts/dev-https.sh        # HTTPS untuk uji dari HP di jaringan lokal
 ├── AGENT.md                    # Kontrak auth/sesi + aturan keamanan
-├── fix.md                      # Temuan audit yang belum diperbaiki
+├── fix.md                      # Riwayat 15 temuan audit (semua selesai diperbaiki)
 └── tests/                      # Pengujian otomatis
     ├── verify-auth.mjs         # Suite uji headless Firefox
     └── record.test.mjs         # Tes endpoint record.php (mock Deepgram)
@@ -80,17 +80,19 @@ Jalur `dev-https.sh` menangani ini untuk pengujian dari HP.
 
 ## Batas audio
 
-- Klien berhenti merekam otomatis setelah 3 menit.
-- Server menolak file di atas 8 MB (perkiraan 3 menit Opus) dengan HTTP 413.
+- Klien berhenti merekam otomatis setelah 3 menit (`audioBitsPerSecond: 64000`).
+- Server menolak file di atas 3 MB (~3 menit Opus) dengan HTTP 413.
 - Hanya WebM, Ogg, WAV, M4A/MP4, dan MP3 yang diterima, dicek dari magic bytes.
 
 ## Debug
 
 Rekaman dan respons terakhir disimpan privat di
-`/tmp/voxtex-state-<uid>/debug/` dengan mode `0600`, tidak bisa diakses lewat
-web. Matikan dengan `VOXTEX_DEBUG=0`. SQLite tidak dipakai karena ini hanya
-artefak diagnostik; kalau nanti butuh riwayat lintas perangkat, baru
-pertimbangkan database.
+`~/.cache/voxtex/debug/` (atau `$XDG_CACHE_HOME/voxtex/debug/`) dengan mode
+`0600`, tidak bisa diakses lewat web. Upload baru otomatis menghapus
+`last-upload.*` sebelumnya, dan file lama (> 24 jam) dibersihkan otomatis.
+Matikan dengan `VOXTEX_DEBUG=0`. SQLite tidak dipakai karena ini hanya artefak
+diagnostik; kalau nanti butuh riwayat lintas perangkat, baru pertimbangkan
+database.
 
 ## Auth dan rate limit
 
@@ -121,4 +123,4 @@ memanggil Deepgram sungguhan (server mock lokal).
 - Pada Chrome, pengenalan suara dapat memproses audio melalui layanan pihak
   ketiga. Beri tahu lawan bicara sebelum mengaktifkan mikrofon.
 - Ini prototipe teknis, belum tervalidasi oleh pengujian lapangan.
-- Lihat `fix.md` untuk temuan audit yang belum diperbaiki.
+- Lihat `fix.md` untuk riwayat 15 temuan audit yang sudah diperbaiki.
