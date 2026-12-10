@@ -1139,7 +1139,7 @@
 
   async function checkSession() {
     try {
-      const res = await fetch("session.php", {
+      const res = await fetch("../session.php", {
         headers: { Accept: "application/json" },
         credentials: "same-origin",
         cache: "no-store"
@@ -1159,7 +1159,7 @@
 
   async function logout() {
     try {
-      const res = await fetch("session.php?action=logout", {
+      const res = await fetch("../session.php?action=logout", {
         method: "POST",
         headers: { Accept: "application/json" },
         credentials: "same-origin"
