@@ -459,6 +459,16 @@ select:focus-visible {
   font-size: 0.78rem;
 }
 
+.history-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.history-del {
+  color: var(--red) !important;
+}
+
 .footer {
   color: var(--muted);
   font-size: 0.78rem;

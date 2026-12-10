@@ -20,6 +20,8 @@
   let mediaRecorder = null;
   let mediaStream = null;
   let audioChunks = [];
+  let recordTimer = null;
+  const MAX_RECORD_MS = 3 * 60 * 1000;
 
   const defaults = [
     "Halo",
@@ -110,6 +112,10 @@
   }
 
   function stopRecognition() {
+    if (recordTimer) {
+      clearTimeout(recordTimer);
+      recordTimer = null;
+    }
     if (mediaRecorder && mediaRecorder.state === "recording") {
       mediaRecorder.stop();
     } else {
@@ -148,6 +154,10 @@
         if (e.data?.size) audioChunks.push(e.data);
       };
       mediaRecorder.onstop = async () => {
+        if (recordTimer) {
+          clearTimeout(recordTimer);
+          recordTimer = null;
+        }
         setListening(false);
         showNotice("Audio sedang diproses AI...");
         const blob = new Blob(audioChunks, { type: mediaRecorder?.mimeType || "audio/webm" });
@@ -220,6 +230,12 @@
       };
       mediaRecorder.start();
       setListening(true);
+      recordTimer = setTimeout(() => {
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          showNotice("Batas rekaman 3 menit tercapai. Memproses audio...");
+          stopRecognition();
+        }
+      }, MAX_RECORD_MS);
     } catch (e) {
       mediaStream?.getTracks().forEach((t) => t.stop());
       mediaStream = null;
@@ -312,13 +328,29 @@
       meta.textContent =
         new Date(s.created).toLocaleString("id-ID") + " · " + (s.messages || []).length + " pesan";
       info.append(title, meta);
+      const actions = document.createElement("div");
+      actions.className = "history-actions";
       const view = document.createElement("button");
       view.textContent = "Lihat";
       view.addEventListener("click", () => {
         $("transcript").innerHTML = "";
         (s.messages || []).forEach((m) => addMessage(m.text, m.who, false));
       });
-      row.append(info, view);
+      const del = document.createElement("button");
+      del.textContent = "Hapus";
+      del.className = "history-del";
+      del.setAttribute("aria-label", "Hapus sesi ini");
+      del.addEventListener("click", () => {
+        const next = safeRead(STORAGE.history, []).filter((x) => x.id !== s.id);
+        safeWrite(STORAGE.history, next);
+        if (currentSession && currentSession.id === s.id) {
+          currentSession = null;
+          sessionMessages = [];
+        }
+        renderHistory();
+      });
+      actions.append(view, del);
+      row.append(info, actions);
       root.append(row);
     });
   }

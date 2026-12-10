@@ -6,7 +6,7 @@
  * driving headless Firefox over WebDriver BiDi.
  *
  * Canonical command:
- *   node /home/fai/Projects/vextex/tests/verify-auth.mjs
+ *   node tests/verify-auth.mjs
  */
 
 import assert from "node:assert/strict";
@@ -53,7 +53,7 @@ function resolveFirefoxBinary() {
   const candidates = [
     process.env.FIREFOX_BIN,
     "/usr/lib/firefox/firefox",
-    "/home/fai/.local/bin/firefox"
+    path.join(os.homedir(), ".local/bin/firefox")
   ].filter(Boolean);
 
   for (const candidate of candidates) {
@@ -77,7 +77,7 @@ function resolveFirefoxBinary() {
   }
 
   throw new Error(
-    "Headless Firefox binary not found. Checked /usr/lib/firefox/firefox, /home/fai/.local/bin/firefox, and PATH."
+    "Headless Firefox binary not found. Checked /usr/lib/firefox/firefox, ~/.local/bin/firefox, FIREFOX_BIN, and PATH."
   );
 }
 
