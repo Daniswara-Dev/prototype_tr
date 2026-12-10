@@ -1934,7 +1934,141 @@ async function runSuite() {
     recordPass("11. Haptic feedback (intensity, per-event, on/off), Visual Pulse fallback, Wake Lock & persistence");
 
     // -----------------------------------------------------------------------
-    // 12. Zero Console & Uncaught Page Errors
+    // 12. Home Audit Fixes: speak() stops mic, custom phrases visible, history isolation
+    // -----------------------------------------------------------------------
+    await primarySession.setViewport(1280, 800);
+    await primarySession.evalJson(`(() => {
+      document.getElementById("closeSettings").click();
+      localStorage.setItem("voxtex_phrases_v1", JSON.stringify([]));
+      localStorage.setItem(
+        "voxtex_history_v1",
+        JSON.stringify([
+          {
+            id: 1001,
+            title: "Sesi Arsip Lama",
+            created: "2026-12-09T10:00:00.000Z",
+            messages: [{ who: "Pembicara 1", text: "Pesan arsip lama tidak boleh bocor", time: "2026-12-09T10:00:00.000Z" }]
+          }
+        ])
+      );
+      return true;
+    })()`);
+    await primarySession.navigate(`${srv.baseUrl}/home/index.html`, { waitForAuth: false });
+    await primarySession.waitFor(
+      `Boolean(window.VoxTexFeedback) && Boolean(document.querySelector("#historyList .history-item"))`,
+      3000,
+      25,
+      "reload /home/index.html with seeded history"
+    );
+
+    const auditFixesCheck = await primarySession.evalJson(`(async () => {
+      // Must #2: Custom phrase appears first and isn't truncated past 7 defaults
+      const customPhrase = "Tolong antarkan ke kasir";
+      document.getElementById("newPhrase").value = customPhrase;
+      document.getElementById("addPhrase").click();
+      const chipsAfterAdd = Array.from(document.querySelectorAll("#phraseChips .phrase")).map((el) => el.textContent);
+
+      // Must #3: Click 'Lihat' on archived history -> displays in transcript, must NOT leak into next saved session
+      const viewBtn = document.querySelector("#historyList .history-actions button");
+      viewBtn.click();
+      const viewedTranscriptText = document.getElementById("transcript").textContent || "";
+
+      // Mock mediaDevices, MediaRecorder, speechSynthesis & fetch for Must #1 + #3
+      let trackStoppedCount = 0;
+      let recorderStopCalls = 0;
+      let capturedBitrate = null;
+      const fakeStream = {
+        getTracks: () => [{ stop: () => { trackStoppedCount += 1; } }]
+      };
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: { getUserMedia: async () => fakeStream }
+      });
+
+      class FakeMediaRecorder {
+        static isTypeSupported() { return true; }
+        constructor(_stream, opts) {
+          this.state = "inactive";
+          this.mimeType = opts?.mimeType || "audio/webm";
+          capturedBitrate = opts?.audioBitsPerSecond ?? null;
+        }
+        start() {
+          this.state = "recording";
+        }
+        stop() {
+          if (this.state !== "recording") return;
+          this.state = "inactive";
+          recorderStopCalls += 1;
+          this.ondataavailable?.({ data: new Blob(["fake-audio"], { type: this.mimeType }) });
+          this.onstop?.();
+        }
+      }
+      window.MediaRecorder = FakeMediaRecorder;
+      window.fetch = async () => ({
+        ok: true,
+        json: async () => ({
+          success: true,
+          transcript: "Ucapan baru saja direkam",
+          segments: [],
+          speaker_count: 1,
+          speaker_ids: [0],
+          utterance_count: 1,
+          utterance_speakers: [0],
+          diarize_info: { arch: "mock" }
+        })
+      });
+      Object.defineProperty(window, "speechSynthesis", {
+        configurable: true,
+        value: {
+          cancel: () => {},
+          speak: () => {},
+          getVoices: () => []
+        }
+      });
+
+      // Start listening -> press 'Bicara' -> must stop MediaRecorder & mic track (Must #1)
+      document.getElementById("listenBtn").click();
+      await new Promise((r) => setTimeout(r, 30));
+      const statusWhileListening = document.getElementById("liveStatus").textContent;
+
+      document.getElementById("replyInput").value = "Balasan baru hari ini";
+      document.getElementById("speakBtn").click();
+      await new Promise((r) => setTimeout(r, 60));
+
+      const statusAfterSpeak = document.getElementById("liveStatus").textContent;
+      const savedHistory = JSON.parse(localStorage.getItem("voxtex_history_v1") || "[]");
+      const newestSession = savedHistory[0] || { messages: [] };
+      const newestTexts = (newestSession.messages || []).map((m) => m.text);
+
+      return {
+        firstChip: chipsAfterAdd[0],
+        totalChips: chipsAfterAdd.length,
+        viewedTranscriptHasArchive: viewedTranscriptText.includes("Pesan arsip lama tidak boleh bocor"),
+        capturedBitrate,
+        statusWhileListening,
+        statusAfterSpeak,
+        recorderStopCalls,
+        trackStoppedCount,
+        historyCount: savedHistory.length,
+        newestTexts
+      };
+    })()`);
+
+    assert.equal(auditFixesCheck.firstChip, "Tolong antarkan ke kasir");
+    assert.equal(auditFixesCheck.totalChips, 8);
+    assert.equal(auditFixesCheck.viewedTranscriptHasArchive, true);
+    assert.equal(auditFixesCheck.capturedBitrate, 64000);
+    assert.equal(auditFixesCheck.statusWhileListening, "Sedang mendengarkan");
+    assert.equal(auditFixesCheck.statusAfterSpeak, "Belum aktif");
+    assert.equal(auditFixesCheck.recorderStopCalls, 1);
+    assert.ok(auditFixesCheck.trackStoppedCount >= 1);
+    assert.equal(auditFixesCheck.historyCount, 2);
+    assert.ok(auditFixesCheck.newestTexts.includes("Ucapan baru saja direkam"));
+    assert.ok(!auditFixesCheck.newestTexts.includes("Pesan arsip lama tidak boleh bocor"));
+    recordPass("12. Home audit fixes: speak() stops mic, custom phrases appear first, history view isolated from new session");
+
+    // -----------------------------------------------------------------------
+    // 13. Zero Console & Uncaught Page Errors
     // -----------------------------------------------------------------------
     const allConsoleErrors = [
       ...primarySession.consoleErrors,
@@ -1955,7 +2089,7 @@ async function runSuite() {
       0,
       `Expected 0 uncaught page errors, got ${allPageErrors.length}: ${allPageErrors.join(" | ")}`
     );
-    recordPass("12. Zero console errors and zero uncaught page errors");
+    recordPass("13. Zero console errors and zero uncaught page errors");
 
     console.log(`\nALL ${results.length} CHECK CATEGORIES PASSED.`);
   } finally {
