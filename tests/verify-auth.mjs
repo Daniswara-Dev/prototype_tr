@@ -1547,7 +1547,7 @@ async function runSuite() {
       return true;
     })()`);
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn")) && Boolean(window.VoxTexFeedback)`,
       3000,
       25,
       "built-in test account redirect to /home/index.html"
@@ -1582,7 +1582,7 @@ async function runSuite() {
       return true;
     })()`);
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn")) && Boolean(window.VoxTexFeedback)`,
       3000,
       25,
       "post-register redirect to /home/index.html"
@@ -1676,7 +1676,7 @@ async function runSuite() {
     // 10e. Authenticated visit to /login/index.html & / must auto-redirect straight to /home/index.html
     await primarySession.navigate(`${srv.baseUrl}/login/index.html`, { waitForAuth: false });
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn")) && Boolean(window.VoxTexFeedback)`,
       3000,
       25,
       "authenticated auto-redirect from /login/index.html to /home/index.html"
@@ -1684,7 +1684,7 @@ async function runSuite() {
 
     await primarySession.navigate(`${srv.baseUrl}/`, { waitForAuth: false });
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn")) && Boolean(window.VoxTexFeedback)`,
       3000,
       25,
       "authenticated auto-redirect from / to /home/index.html"
@@ -1731,7 +1731,7 @@ async function runSuite() {
       return true;
     })()`);
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn")) && Boolean(window.VoxTexFeedback)`,
       3000,
       25,
       "valid local login redirect to /home/index.html"
@@ -1739,7 +1739,202 @@ async function runSuite() {
     recordPass("10. Auth guard (/ -> login/ -> home/), local register/login, Settings overlay (Theme + Logout) & auto-redirect");
 
     // -----------------------------------------------------------------------
-    // 11. Zero Console & Uncaught Page Errors
+    // 11. Haptic Feedback, Visual Pulse Fallback, Wake Lock & Persistence
+    // -----------------------------------------------------------------------
+    await primarySession.setViewport(1280, 800);
+    const feedbackDefaults = await primarySession.evalJson(`(() => {
+      document.getElementById("settingsBtn").click();
+      const noteText = document.querySelector("#hapticSettingsGroup .compat-note")?.textContent || "";
+      const badge = document.getElementById("hapticSupportBadge");
+      const settings = window.VoxTexFeedback?.getSettings?.();
+      return {
+        modalOpen: !document.getElementById("settingsModal").classList.contains("hidden"),
+        hapticChecked: document.getElementById("hapticToggle").getAttribute("aria-checked"),
+        visualChecked: document.getElementById("visualToggle").getAttribute("aria-checked"),
+        wakeChecked: document.getElementById("wakeLockToggle").getAttribute("aria-checked"),
+        supportTier: badge?.dataset?.support || "",
+        supportText: document.getElementById("hapticSupportText")?.textContent?.trim() || "",
+        noteText,
+        settings
+      };
+    })()`);
+
+    assert.equal(feedbackDefaults.modalOpen, true);
+    assert.equal(feedbackDefaults.hapticChecked, "true");
+    assert.equal(feedbackDefaults.visualChecked, "true");
+    assert.equal(feedbackDefaults.wakeChecked, "true");
+    assert.ok(
+      ["supported", "partial", "unsupported"].includes(feedbackDefaults.supportTier),
+      `Unexpected haptic support tier: ${feedbackDefaults.supportTier}`
+    );
+    assert.ok(feedbackDefaults.supportText.length > 10);
+    assert.ok(feedbackDefaults.noteText.includes("Catatan Kompatibilitas"));
+    assert.ok(feedbackDefaults.noteText.includes("Web Vibration API"));
+    assert.ok(feedbackDefaults.noteText.includes("iPhone (Safari)"));
+    assert.ok(feedbackDefaults.noteText.includes("Kedipan Visual Status"));
+    assert.equal(feedbackDefaults.settings.hapticIntensity, "normal");
+    assert.equal(feedbackDefaults.settings.visualStyle, "soft");
+    assert.equal(feedbackDefaults.settings.hapticEvents.mic, true);
+    assert.equal(feedbackDefaults.settings.hapticEvents.transcript, true);
+    assert.equal(feedbackDefaults.settings.hapticEvents.ttsEnd, true);
+    assert.equal(feedbackDefaults.settings.hapticEvents.alert, true);
+    assert.equal(feedbackDefaults.settings.hapticEvents.quickPhrase, false);
+
+    // Spy on navigator.vibrate and verify intensity scaling, per-event toggles & master toggle
+    const hapticAndVisualCheck = await primarySession.evalJson(`(() => {
+      const vibrateCalls = [];
+      Object.defineProperty(navigator, "vibrate", {
+        configurable: true,
+        writable: true,
+        value: (pattern) => {
+          vibrateCalls.push(Array.isArray(pattern) ? pattern.slice() : [pattern]);
+          return true;
+        }
+      });
+
+      // Soft intensity -> scaled down transcript pattern [31, 60, 71]
+      document.querySelector('[data-haptic-intensity="soft"]').click();
+      const softCall = vibrateCalls.at(-1);
+
+      // Strong intensity -> scaled up transcript pattern [73, 60, 167]
+      document.querySelector('[data-haptic-intensity="strong"]').click();
+      const strongCall = vibrateCalls.at(-1);
+
+      // Disable 'transcript' event -> triggerFeedback("transcript") must NOT vibrate, while "micStart" MUST vibrate
+      document.querySelector('[data-haptic-event="transcript"]').click();
+      const countBeforeEventTest = vibrateCalls.length;
+      const resBlocked = window.VoxTexFeedback.triggerFeedback("transcript");
+      const countAfterBlocked = vibrateCalls.length;
+      const resAllowed = window.VoxTexFeedback.triggerFeedback("micStart");
+      const micStartCall = vibrateCalls.at(-1);
+
+      // 'Coba' button forces preview pattern even for alert
+      document.querySelector('[data-try-haptic="alert"]').click();
+      const tryAlertCall = vibrateCalls.at(-1);
+
+      // Turn master haptic toggle OFF -> subcontrols disabled & no vibration on triggerFeedback
+      document.getElementById("hapticToggle").click();
+      const countAfterMasterOff = vibrateCalls.length;
+      const resMasterOff = window.VoxTexFeedback.triggerFeedback("micStart");
+      const countAfterMasterOffTrigger = vibrateCalls.length;
+      const testBtnDisabled = document.getElementById("testHapticBtn").disabled;
+      const wrapDisabledClass = document.getElementById("hapticControlsWrap").classList.contains("is-disabled");
+
+      // Switch Visual style to 'bold' and click Tes Visual -> verify banner & pulse attributes
+      document.querySelector('[data-visual-style="bold"]').click();
+      document.getElementById("testVisualBtn").click();
+      const banner = document.getElementById("visualPulseBanner");
+      const visualActiveState = {
+        bannerVisible: !banner.classList.contains("hidden"),
+        bannerStyle: banner.getAttribute("data-visual-style"),
+        bannerTone: banner.getAttribute("data-pulse-tone"),
+        transcriptPulse: document.getElementById("transcript").getAttribute("data-visual-pulse"),
+        groupPulse: document.getElementById("visualSettingsGroup").getAttribute("data-visual-pulse")
+      };
+
+      // Turn master visual toggle OFF -> banner clears & subcontrols disabled
+      document.getElementById("visualToggle").click();
+      const resAllOff = window.VoxTexFeedback.triggerFeedback("alert");
+      const bannerHiddenWhenOff = banner.classList.contains("hidden");
+      const visualBtnDisabled = document.getElementById("testVisualBtn").disabled;
+
+      // Turn wakeLock toggle OFF as well to test full persistence across reload
+      document.getElementById("wakeLockToggle").click();
+
+      return {
+        softCall,
+        strongCall,
+        resBlocked,
+        blockedDelta: countAfterBlocked - countBeforeEventTest,
+        resAllowed,
+        micStartCall,
+        tryAlertCall,
+        resMasterOff,
+        masterOffDelta: countAfterMasterOffTrigger - countAfterMasterOff,
+        testBtnDisabled,
+        wrapDisabledClass,
+        visualActiveState,
+        resAllOff,
+        bannerHiddenWhenOff,
+        visualBtnDisabled
+      };
+    })()`);
+
+    assert.deepEqual(hapticAndVisualCheck.softCall, [31, 60, 71]);
+    assert.deepEqual(hapticAndVisualCheck.strongCall, [73, 60, 167]);
+    assert.equal(hapticAndVisualCheck.resBlocked.vibrated, false);
+    assert.equal(hapticAndVisualCheck.blockedDelta, 0);
+    assert.equal(hapticAndVisualCheck.resAllowed.vibrated, true);
+    assert.deepEqual(hapticAndVisualCheck.micStartCall, [87]);
+    assert.deepEqual(hapticAndVisualCheck.tryAlertCall, [116, 50, 116, 50, 116]);
+    assert.equal(hapticAndVisualCheck.resMasterOff.vibrated, false);
+    assert.equal(hapticAndVisualCheck.masterOffDelta, 0);
+    assert.equal(hapticAndVisualCheck.testBtnDisabled, true);
+    assert.equal(hapticAndVisualCheck.wrapDisabledClass, true);
+    assert.equal(hapticAndVisualCheck.visualActiveState.bannerVisible, true);
+    assert.equal(hapticAndVisualCheck.visualActiveState.bannerStyle, "bold");
+    assert.equal(hapticAndVisualCheck.visualActiveState.bannerTone, "micStart");
+    assert.equal(hapticAndVisualCheck.visualActiveState.transcriptPulse, "micStart");
+    assert.equal(hapticAndVisualCheck.visualActiveState.groupPulse, "micStart");
+    assert.equal(hapticAndVisualCheck.resAllOff.vibrated, false);
+    assert.equal(hapticAndVisualCheck.resAllOff.pulsed, false);
+    assert.equal(hapticAndVisualCheck.bannerHiddenWhenOff, true);
+    assert.equal(hapticAndVisualCheck.visualBtnDisabled, true);
+
+    // Reload /home/index.html and verify persisted settings + mobile (360x740) zero overflow + Reset to defaults
+    await primarySession.navigate(`${srv.baseUrl}/home/index.html`, { waitForAuth: false });
+    await primarySession.waitFor(
+      `Boolean(window.VoxTexFeedback) && Boolean(document.getElementById("settingsBtn"))`,
+      3000,
+      25,
+      "reload /home/index.html with VoxTexFeedback initialized"
+    );
+    await primarySession.setViewport(360, 740);
+
+    const persistedAndReset = await primarySession.evalJson(`(() => {
+      document.getElementById("settingsBtn").click();
+      const beforeReset = {
+        hapticChecked: document.getElementById("hapticToggle").getAttribute("aria-checked"),
+        visualChecked: document.getElementById("visualToggle").getAttribute("aria-checked"),
+        wakeChecked: document.getElementById("wakeLockToggle").getAttribute("aria-checked"),
+        settings: window.VoxTexFeedback.getSettings(),
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      };
+
+      document.getElementById("resetFeedbackBtn").click();
+      const afterReset = {
+        hapticChecked: document.getElementById("hapticToggle").getAttribute("aria-checked"),
+        visualChecked: document.getElementById("visualToggle").getAttribute("aria-checked"),
+        wakeChecked: document.getElementById("wakeLockToggle").getAttribute("aria-checked"),
+        settings: window.VoxTexFeedback.getSettings()
+      };
+
+      return { beforeReset, afterReset };
+    })()`);
+
+    assert.equal(persistedAndReset.beforeReset.hapticChecked, "false");
+    assert.equal(persistedAndReset.beforeReset.visualChecked, "false");
+    assert.equal(persistedAndReset.beforeReset.wakeChecked, "false");
+    assert.equal(persistedAndReset.beforeReset.settings.hapticIntensity, "strong");
+    assert.equal(persistedAndReset.beforeReset.settings.visualStyle, "bold");
+    assert.equal(persistedAndReset.beforeReset.settings.hapticEvents.transcript, false);
+    assert.ok(
+      persistedAndReset.beforeReset.scrollWidth <= persistedAndReset.beforeReset.innerWidth,
+      `Mobile settings overflow: scrollWidth=${persistedAndReset.beforeReset.scrollWidth} > innerWidth=${persistedAndReset.beforeReset.innerWidth}`
+    );
+
+    assert.equal(persistedAndReset.afterReset.hapticChecked, "true");
+    assert.equal(persistedAndReset.afterReset.visualChecked, "true");
+    assert.equal(persistedAndReset.afterReset.wakeChecked, "true");
+    assert.equal(persistedAndReset.afterReset.settings.hapticIntensity, "normal");
+    assert.equal(persistedAndReset.afterReset.settings.visualStyle, "soft");
+    assert.equal(persistedAndReset.afterReset.settings.hapticEvents.transcript, true);
+    assert.equal(persistedAndReset.afterReset.settings.hapticEvents.quickPhrase, false);
+    recordPass("11. Haptic feedback (intensity, per-event, on/off), Visual Pulse fallback, Wake Lock & persistence");
+
+    // -----------------------------------------------------------------------
+    // 12. Zero Console & Uncaught Page Errors
     // -----------------------------------------------------------------------
     const allConsoleErrors = [
       ...primarySession.consoleErrors,
@@ -1760,7 +1955,7 @@ async function runSuite() {
       0,
       `Expected 0 uncaught page errors, got ${allPageErrors.length}: ${allPageErrors.join(" | ")}`
     );
-    recordPass("11. Zero console errors and zero uncaught page errors");
+    recordPass("12. Zero console errors and zero uncaught page errors");
 
     console.log(`\nALL ${results.length} CHECK CATEGORIES PASSED.`);
   } finally {

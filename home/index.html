@@ -100,7 +100,7 @@
   <div class="settings-head">
    <div>
     <h2 id="settingsTitle">Pengaturan</h2>
-    <p>Kelola tampilan dan akun VoxTex Anda.</p>
+    <p>Kelola tampilan, umpan balik aksesibilitas, dan akun VoxTex Anda.</p>
    </div>
    <button type="button" class="settings-close" id="closeSettings" aria-label="Tutup pengaturan">&times;</button>
   </div>
@@ -129,6 +129,174 @@
      </button>
     </div>
    </section>
+
+   <section class="settings-group" id="hapticSettingsGroup" aria-labelledby="settingsHapticLabel">
+    <div class="settings-group-label" id="settingsHapticLabel">Umpan Balik Getaran (Haptic)</div>
+    <div class="setting-toggle-row">
+     <div class="settings-item-head">
+      <strong id="hapticToggleTitle">Getaran status aplikasi</strong>
+      <span>Berikan pola getaran berbeda saat mikrofon, transkrip, atau suara balasan berubah status.</span>
+     </div>
+     <button type="button" class="switch-toggle" id="hapticToggle" role="switch" aria-checked="true" aria-labelledby="hapticToggleTitle">
+      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+      <span class="switch-state" id="hapticToggleState">Aktif</span>
+     </button>
+    </div>
+
+    <div class="compat-note" role="note" aria-label="Informasi kompatibilitas getaran">
+     <div class="compat-badge" id="hapticSupportBadge" data-support="checking">
+      <span class="compat-dot" aria-hidden="true"></span>
+      <span id="hapticSupportText">Memeriksa dukungan getaran perangkat...</span>
+     </div>
+     <p><strong>Catatan Kompatibilitas:</strong> Fitur getaran memerlukan dukungan <em>Web Vibration API</em> serta perangkat keras motor getar (seperti Google Chrome pada ponsel Android). Pada komputer/laptop maupun perangkat iPhone (Safari), getaran tidak tersedia karena keterbatasan dukungan sistem—aktifkan <strong>Kedipan Visual Status</strong> di bawah sebagai alternatif.</p>
+    </div>
+
+    <div class="feedback-subcontrols" id="hapticControlsWrap">
+     <div class="subcontrol-block">
+      <div class="subcontrol-head">
+       <div>
+        <strong>Kekuatan getaran</strong>
+        <span>Sesuaikan durasi dan ketegasan getaran.</span>
+       </div>
+       <button type="button" class="mini-action-btn" id="testHapticBtn">Tes Getar</button>
+      </div>
+      <div class="segmented-options three-cols" role="group" aria-label="Kekuatan getaran">
+       <button type="button" class="segmented-option" data-haptic-intensity="soft" aria-pressed="false">
+        <strong>Halus</strong>
+        <small>Singkat &amp; ringan</small>
+       </button>
+       <button type="button" class="segmented-option active" data-haptic-intensity="normal" aria-pressed="true">
+        <strong>Normal</strong>
+        <small>Seimbang</small>
+       </button>
+       <button type="button" class="segmented-option" data-haptic-intensity="strong" aria-pressed="false">
+        <strong>Kuat</strong>
+        <small>Lebih terasa</small>
+       </button>
+      </div>
+     </div>
+
+     <div class="subcontrol-block">
+      <div class="subcontrol-head">
+       <div>
+        <strong>Momen yang digetarkan</strong>
+        <span>Pilih status yang ingin diberi tanda getar dan coba polanya.</span>
+       </div>
+      </div>
+      <div class="event-toggle-list" role="group" aria-label="Pengaturan momen getaran">
+       <div class="event-toggle-item">
+        <div class="event-toggle-copy">
+         <strong id="evtMicLabel">Status mikrofon</strong>
+         <small>1× tegas saat mulai, 2× cepat saat berhenti</small>
+        </div>
+        <div class="event-toggle-actions">
+         <button type="button" class="try-pattern-btn" data-try-haptic="micStart" aria-label="Coba pola getar status mikrofon">Coba</button>
+         <button type="button" class="mini-switch" role="switch" aria-checked="true" aria-labelledby="evtMicLabel" data-haptic-event="mic"><span class="mini-switch-thumb" aria-hidden="true"></span></button>
+        </div>
+       </div>
+
+       <div class="event-toggle-item">
+        <div class="event-toggle-copy">
+         <strong id="evtTranscriptLabel">Transkrip baru masuk</strong>
+         <small>Irama pendek–panjang saat teks percakapan muncul</small>
+        </div>
+        <div class="event-toggle-actions">
+         <button type="button" class="try-pattern-btn" data-try-haptic="transcript" aria-label="Coba pola getar transkrip baru">Coba</button>
+         <button type="button" class="mini-switch" role="switch" aria-checked="true" aria-labelledby="evtTranscriptLabel" data-haptic-event="transcript"><span class="mini-switch-thumb" aria-hidden="true"></span></button>
+        </div>
+       </div>
+
+       <div class="event-toggle-item">
+        <div class="event-toggle-copy">
+         <strong id="evtTtsLabel">Suara balasan selesai</strong>
+         <small>1× lembut saat ponsel selesai membacakan teks Anda</small>
+        </div>
+        <div class="event-toggle-actions">
+         <button type="button" class="try-pattern-btn" data-try-haptic="ttsEnd" aria-label="Coba pola getar suara balasan selesai">Coba</button>
+         <button type="button" class="mini-switch" role="switch" aria-checked="true" aria-labelledby="evtTtsLabel" data-haptic-event="ttsEnd"><span class="mini-switch-thumb" aria-hidden="true"></span></button>
+        </div>
+       </div>
+
+       <div class="event-toggle-item">
+        <div class="event-toggle-copy">
+         <strong id="evtAlertLabel">Peringatan &amp; kendala</strong>
+         <small>3× cepat saat koneksi terputus atau mikrofon terkendala</small>
+        </div>
+        <div class="event-toggle-actions">
+         <button type="button" class="try-pattern-btn" data-try-haptic="alert" aria-label="Coba pola getar peringatan">Coba</button>
+         <button type="button" class="mini-switch" role="switch" aria-checked="true" aria-labelledby="evtAlertLabel" data-haptic-event="alert"><span class="mini-switch-thumb" aria-hidden="true"></span></button>
+        </div>
+       </div>
+
+       <div class="event-toggle-item">
+        <div class="event-toggle-copy">
+         <strong id="evtPhraseLabel">Ketukan frasa cepat</strong>
+         <small>Getar mikro saat memilih tombol frasa cepat</small>
+        </div>
+        <div class="event-toggle-actions">
+         <button type="button" class="try-pattern-btn" data-try-haptic="quickPhrase" aria-label="Coba pola getar frasa cepat">Coba</button>
+         <button type="button" class="mini-switch" role="switch" aria-checked="false" aria-labelledby="evtPhraseLabel" data-haptic-event="quickPhrase"><span class="mini-switch-thumb" aria-hidden="true"></span></button>
+        </div>
+       </div>
+      </div>
+     </div>
+    </div>
+   </section>
+
+   <section class="settings-group" id="visualSettingsGroup" aria-labelledby="settingsVisualLabel">
+    <div class="settings-group-label" id="settingsVisualLabel">Umpan Balik Visual &amp; Kenyamanan</div>
+    <div class="setting-toggle-row">
+     <div class="settings-item-head">
+      <strong id="visualToggleTitle">Kedipan visual status</strong>
+      <span>Tampilkan pendar warna dan penanda singkat di layar saat status aplikasi berubah (cocok untuk semua perangkat).</span>
+     </div>
+     <button type="button" class="switch-toggle" id="visualToggle" role="switch" aria-checked="true" aria-labelledby="visualToggleTitle">
+      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+      <span class="switch-state" id="visualToggleState">Aktif</span>
+     </button>
+    </div>
+
+    <div class="feedback-subcontrols" id="visualControlsWrap">
+     <div class="subcontrol-block">
+      <div class="subcontrol-head">
+       <div>
+        <strong>Gaya penanda visual</strong>
+        <span>Pilih intensitas sorotan warna yang paling nyaman di mata.</span>
+       </div>
+       <button type="button" class="mini-action-btn" id="testVisualBtn">Tes Visual</button>
+      </div>
+      <div class="segmented-options two-cols" role="group" aria-label="Gaya penanda visual">
+       <button type="button" class="segmented-option active" data-visual-style="soft" aria-pressed="true">
+        <strong>Halus</strong>
+        <small>Pendar lembut &amp; tenang</small>
+       </button>
+       <button type="button" class="segmented-option" data-visual-style="bold" aria-pressed="false">
+        <strong>Jelas</strong>
+        <small>Sorotan tegas di ruang ramai</small>
+       </button>
+      </div>
+     </div>
+    </div>
+
+    <div class="setting-divider" role="separator"></div>
+
+    <div class="setting-toggle-row">
+     <div class="settings-item-head">
+      <strong id="wakeLockToggleTitle">Jaga layar tetap menyala</strong>
+      <span>Cegah layar meredup atau terkunci otomatis selama mikrofon sedang mendengarkan.</span>
+     </div>
+     <button type="button" class="switch-toggle" id="wakeLockToggle" role="switch" aria-checked="true" aria-labelledby="wakeLockToggleTitle">
+      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+      <span class="switch-state" id="wakeLockToggleState">Aktif</span>
+     </button>
+    </div>
+
+    <div class="feedback-reset-row">
+     <span id="feedbackLiveHint" class="feedback-live-hint" role="status" aria-live="polite">Pengaturan disimpan otomatis di perangkat ini.</span>
+     <button type="button" class="reset-feedback-btn" id="resetFeedbackBtn">Kembalikan ke Bawaan</button>
+    </div>
+   </section>
+
    <section class="settings-group" aria-labelledby="settingsAccountLabel">
     <div class="settings-group-label" id="settingsAccountLabel">Akun</div>
     <div class="account-card">
@@ -145,6 +313,10 @@
    </section>
   </div>
  </div>
+</div>
+<div class="visual-pulse-banner hidden" id="visualPulseBanner" role="status" aria-live="polite" aria-atomic="true">
+ <span class="visual-pulse-dot" aria-hidden="true"></span>
+ <span id="visualPulseText"></span>
 </div>
 </body>
 </html>
