@@ -555,12 +555,25 @@
     return { ok: true, data };
   }
 
+  function safeRedirectUrl(raw) {
+    const value = typeof raw === "string" ? raw.trim() : "";
+    if (!value) return "";
+    try {
+      const resolved = new URL(value, window.location.origin);
+      if (resolved.origin !== window.location.origin) return "";
+      return resolved.href;
+    } catch {
+      return "";
+    }
+  }
+
   function handleAuthSuccess(mode, data, config) {
-    const redirectUrl =
+    const redirectUrl = safeRedirectUrl(
       (data && typeof data.redirectUrl === "string" && data.redirectUrl.trim()) ||
       (data && typeof data.redirectTo === "string" && data.redirectTo.trim()) ||
       (typeof config.redirectOnSuccess === "string" && config.redirectOnSuccess.trim()) ||
-      "";
+      ""
+    );
 
     if (!redirectUrl) {
       return;
@@ -1124,13 +1137,49 @@
     });
   }
 
+  async function checkSession() {
+    try {
+      const res = await fetch("../session.php", {
+        headers: { Accept: "application/json" },
+        credentials: "same-origin",
+        cache: "no-store"
+      });
+      if (!res.ok) {
+        return { authenticated: false, user: null };
+      }
+      const data = await res.json();
+      return {
+        authenticated: Boolean(data && data.authenticated),
+        user: (data && data.user) || null
+      };
+    } catch {
+      return { authenticated: false, user: null };
+    }
+  }
+
+  async function logout() {
+    try {
+      const res = await fetch("../session.php?action=logout", {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        credentials: "same-origin"
+      });
+      const data = await res.json().catch(() => null);
+      return Boolean(res.ok && data && data.success);
+    } catch {
+      return false;
+    }
+  }
+
   window.VextexAuth = {
     getConfig,
     setConfig,
     getSession,
     clearSession,
     getMode: () => currentMode,
-    switchMode
+    switchMode,
+    checkSession,
+    logout
   };
 
   if (document.readyState === "loading") {

@@ -1,9 +1,27 @@
+# Rahasia / konfigurasi lokal
 .deepgram_key
+.deepgram_key*
 .env
-__pycache__/
-*.pyc
+.env.*
+secrets/
+
+# State / database lokal
+data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+
+# Debug lama (sekarang di /tmp, tetap diabaikan kalau ada sisa)
 debug-*.webm
 debug-*.json
 debug-*.wav
+
+# Sampel audio
 sample.wav
 sample.webm
+
+# Python
+__pycache__/
+*.pyc
