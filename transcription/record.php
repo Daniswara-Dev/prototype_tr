@@ -7,7 +7,10 @@ function response($data, $status = 200) {
     exit;
 }
 
-$keyFile = __DIR__ . '/.deepgram_key';
+$projectRoot = dirname(__DIR__);
+$keyFile = is_file($projectRoot . '/.deepgram_key')
+    ? $projectRoot . '/.deepgram_key'
+    : __DIR__ . '/.deepgram_key';
 
 if (!is_file($keyFile)) {
     response(['error' => 'API Key tidak ditemukan'], 500);
@@ -23,7 +26,7 @@ if (!isset($_FILES['audio']) || $_FILES['audio']['error'] !== UPLOAD_ERR_OK) {
     response(['error' => 'Upload audio gagal'], 400);
 }
 
-$debugFile = __DIR__ . '/debug-last-upload.webm';
+$debugFile = $projectRoot . '/debug-last-upload.webm';
 if (!copy($_FILES['audio']['tmp_name'], $debugFile)) {
     response(['error' => 'Gagal menyimpan audio diagnostik'], 500);
 }
@@ -49,7 +52,7 @@ if ($result === false) {
     response(['error' => $error], 502);
 }
 
-file_put_contents(__DIR__ . '/debug-last-response.json', $result);
+file_put_contents($projectRoot . '/debug-last-response.json', $result);
 $data = json_decode($result, true);
 
 if ($status < 200 || $status >= 300) {

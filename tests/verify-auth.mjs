@@ -159,8 +159,8 @@ function startStaticAndMockServer() {
         return;
       }
 
-      const relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-      const targetPath = path.resolve(ROOT_DIR, relPath);
+      let relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+      let targetPath = path.resolve(ROOT_DIR, relPath);
       if (targetPath !== ROOT_DIR && !targetPath.startsWith(ROOT_DIR + path.sep)) {
         res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
         res.end("Forbidden");
@@ -170,6 +170,10 @@ function startStaticAndMockServer() {
       let stat;
       try {
         stat = fs.statSync(targetPath);
+        if (stat.isDirectory()) {
+          targetPath = path.join(targetPath, "index.html");
+          stat = fs.statSync(targetPath);
+        }
       } catch {
         res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
         res.end("Not Found");
@@ -386,10 +390,10 @@ class BiDiSession {
     await this.waitFor(
       `document.readyState !== "loading" &&
        Boolean(window.VextexAuth) &&
-       Array.from(document.styleSheets).some((s) => s.href && s.href.includes("auth.css"))`,
+       Array.from(document.styleSheets).some((s) => s.href && s.href.includes("login.css"))`,
       10000,
       25,
-      `page interactive + auth.css + VextexAuth on ${url}`
+      `page interactive + login.css + VextexAuth on ${url}`
     );
   }
 
@@ -578,7 +582,15 @@ async function runSuite() {
     // -----------------------------------------------------------------------
     // 1. File Serving & Token Integrity
     // -----------------------------------------------------------------------
-    for (const asset of ["/auth.html", "/auth.css", "/auth.js"]) {
+    for (const asset of [
+      "/index.html",
+      "/login/index.html",
+      "/login/login.css",
+      "/login/login.js",
+      "/home/index.html",
+      "/home/home.css",
+      "/home/home.js"
+    ]) {
       const resp = await fetch(`${srv.baseUrl}${asset}`);
       assert.equal(resp.status, 200, `Expected HTTP 200 for ${asset}, got ${resp.status}`);
       const body = await resp.text();
@@ -586,7 +598,7 @@ async function runSuite() {
     }
 
     await primarySession.start();
-    await primarySession.navigate(`${srv.baseUrl}/auth.html`);
+    await primarySession.navigate(`${srv.baseUrl}/login/index.html`);
     await primarySession.setViewport(1280, 800);
 
     const tokenAudit = await primarySession.evalJson(`(() => {
@@ -1275,7 +1287,7 @@ async function runSuite() {
 
     // Second headless Firefox profile with ui.prefersReducedMotion = 1
     await reducedMotionSession.start();
-    await reducedMotionSession.navigate(`${srv.baseUrl}/auth.html`);
+    await reducedMotionSession.navigate(`${srv.baseUrl}/login/index.html`);
     await reducedMotionSession.setViewport(1280, 800);
 
     const rmCheck = await reducedMotionSession.evalJson(`(() => {
@@ -1506,13 +1518,13 @@ async function runSuite() {
       return true;
     })()`);
 
-    // 10a. Unauthenticated visit to root (index.html) must redirect to auth.html
-    await primarySession.navigate(`${srv.baseUrl}/`);
+    // 10a. Unauthenticated visit to root (/) must redirect to /login/index.html
+    await primarySession.navigate(`${srv.baseUrl}/`, { waitForAuth: false });
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/auth.html") && Boolean(document.getElementById("a-form"))`,
+      `window.location.pathname.endsWith("/login/index.html") && Boolean(document.getElementById("a-form")) && Boolean(window.VextexAuth)`,
       3000,
       25,
-      "unauthenticated redirect from / to /auth.html"
+      "unauthenticated redirect from / to /login/index.html"
     );
 
     // 10a-ii. Built-in testing account (tester@vextex.id / vextex123) works without prior registration
@@ -1535,10 +1547,10 @@ async function runSuite() {
       return true;
     })()`);
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn"))`,
       3000,
       25,
-      "built-in test account redirect to /index.html"
+      "built-in test account redirect to /home/index.html"
     );
 
     const testAccountUi = await primarySession.evalJson(`(() => {
@@ -1554,13 +1566,13 @@ async function runSuite() {
     assert.equal(testAccountUi.email, "tester@vextex.id");
 
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/auth.html") && Boolean(document.getElementById("a-form"))`,
+      `window.location.pathname.endsWith("/login/index.html") && Boolean(document.getElementById("a-form")) && Boolean(window.VextexAuth)`,
       3000,
       25,
-      "logout from built-in test account back to /auth.html"
+      "logout from built-in test account back to /login/index.html"
     );
 
-    // 10b. Register locally -> redirects to index.html (beranda)
+    // 10b. Register locally -> redirects to /home/index.html (beranda)
     await switchAndWait(primarySession, "#switch-c1 .switch-btn");
     await primarySession.evalJson(`(() => {
       document.getElementById("register-name").value = "Siti Rahma";
@@ -1570,10 +1582,10 @@ async function runSuite() {
       return true;
     })()`);
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn"))`,
       3000,
       25,
-      "post-register redirect to /index.html"
+      "post-register redirect to /home/index.html"
     );
 
     // 10c. Verify topbar has Pengaturan button (no #themeBtn) and Settings overlay works
@@ -1661,35 +1673,43 @@ async function runSuite() {
     }))()`);
     assert.equal(closedByBackdrop.isHidden, true, "Backdrop click must close #settingsModal");
 
-    // 10e. Authenticated visit to /auth.html must auto-redirect straight to /index.html
-    await primarySession.navigate(`${srv.baseUrl}/auth.html`, { waitForAuth: false });
+    // 10e. Authenticated visit to /login/index.html & / must auto-redirect straight to /home/index.html
+    await primarySession.navigate(`${srv.baseUrl}/login/index.html`, { waitForAuth: false });
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn"))`,
       3000,
       25,
-      "authenticated auto-redirect from /auth.html to /index.html"
+      "authenticated auto-redirect from /login/index.html to /home/index.html"
     );
 
-    // 10f. Logout from Settings overlay -> clears session & redirects to /auth.html
+    await primarySession.navigate(`${srv.baseUrl}/`, { waitForAuth: false });
+    await primarySession.waitFor(
+      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      3000,
+      25,
+      "authenticated auto-redirect from / to /home/index.html"
+    );
+
+    // 10f. Logout from Settings overlay -> clears session & redirects to /login/index.html
     await primarySession.evalJson(`(() => {
       document.getElementById("settingsBtn").click();
       document.getElementById("logoutBtn").click();
       return true;
     })()`);
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/auth.html") && Boolean(document.getElementById("a-form"))`,
+      `window.location.pathname.endsWith("/login/index.html") && Boolean(document.getElementById("a-form")) && Boolean(window.VextexAuth)`,
       3000,
       25,
-      "logout redirect to /auth.html"
+      "logout redirect to /login/index.html"
     );
 
-    // 10g. After logout, visiting / redirects back to /auth.html; wrong password errors; valid login enters /index.html
-    await primarySession.navigate(`${srv.baseUrl}/`);
+    // 10g. After logout, visiting /home/index.html redirects back to /login/index.html; wrong password errors; valid login enters /home/index.html
+    await primarySession.navigate(`${srv.baseUrl}/home/index.html`, { waitForAuth: false });
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/auth.html") && Boolean(document.getElementById("a-form"))`,
+      `window.location.pathname.endsWith("/login/index.html") && Boolean(document.getElementById("a-form")) && Boolean(window.VextexAuth)`,
       3000,
       25,
-      "post-logout redirect from / to /auth.html"
+      "post-logout redirect from /home/index.html to /login/index.html"
     );
 
     await primarySession.evalJson(`(() => {
@@ -1711,12 +1731,12 @@ async function runSuite() {
       return true;
     })()`);
     await primarySession.waitFor(
-      `window.location.pathname.endsWith("/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      `window.location.pathname.endsWith("/home/index.html") && Boolean(document.getElementById("settingsBtn"))`,
       3000,
       25,
-      "valid local login redirect to /index.html"
+      "valid local login redirect to /home/index.html"
     );
-    recordPass("10. Auth guard (/ -> auth.html), local register/login, Settings overlay (Theme + Logout) & auto-redirect");
+    recordPass("10. Auth guard (/ -> login/ -> home/), local register/login, Settings overlay (Theme + Logout) & auto-redirect");
 
     // -----------------------------------------------------------------------
     // 11. Zero Console & Uncaught Page Errors

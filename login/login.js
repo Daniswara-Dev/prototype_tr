@@ -20,7 +20,7 @@
       "Accept": "application/json"
     },
     credentials: "same-origin",
-    redirectOnSuccess: "./index.html",
+    redirectOnSuccess: "../home/index.html",
     localAuthFallback: true,
     testAccounts: [
       {
@@ -174,7 +174,7 @@
     const config = getConfig();
     const target =
       (typeof config.redirectOnSuccess === "string" && config.redirectOnSuccess.trim()) ||
-      "./index.html";
+      "../home/index.html";
     if (target) {
       window.location.replace(target);
       return true;

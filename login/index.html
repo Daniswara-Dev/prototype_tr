@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="./auth.css">
+  <link rel="stylesheet" href="./login.css">
   <script>
     (function () {
       try {
@@ -15,12 +15,12 @@
         var session = raw ? JSON.parse(raw) : null;
         if (session && typeof session.email === "string" && session.email.trim()) {
           document.documentElement.style.visibility = "hidden";
-          window.location.replace("./index.html");
+          window.location.replace("../home/index.html");
         }
       } catch (_) {}
     })();
   </script>
-  <script src="./auth.js" defer></script>
+  <script src="./login.js" defer></script>
 </head>
 <body>
   <main class="main" id="auth-main">
