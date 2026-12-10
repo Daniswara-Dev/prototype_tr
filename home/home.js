@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  /* ---- Constants & State ---- */
   const $ = (id) => document.getElementById(id);
   const STORAGE = {
     history: "voxtex_history_v1",
@@ -11,6 +12,8 @@
   };
   const LOGIN_URL = "../login/index.html";
   const TRANSCRIBE_ENDPOINT = "../transcription/record.php";
+  const MAX_RECORD_MS = 3 * 60 * 1000;
+  const AUDIO_BITRATE_BPS = 64000;
 
   const DEFAULT_FEEDBACK = {
     hapticEnabled: true,
@@ -86,12 +89,12 @@
   let mediaStream = null;
   let audioChunks = [];
   let recordTimer = null;
-  const MAX_RECORD_MS = 3 * 60 * 1000;
   let feedbackSettings = cloneDefaultFeedback();
   let visualPulseTimer = null;
   let visualDemoIndex = 0;
   let wakeLockSentinel = null;
 
+  /* ---- Feedback (Haptic, Visual Pulse & Wake Lock) ---- */
   function cloneDefaultFeedback() {
     return {
       hapticEnabled: DEFAULT_FEEDBACK.hapticEnabled,
@@ -363,6 +366,7 @@
     }
   }
 
+  /* ---- Storage & Transcript Helpers ---- */
   const defaults = [
     "Halo",
     "Tolong bicara pelan-pelan",
@@ -416,9 +420,11 @@
     el.append(label, p);
     $("transcript").append(el);
     $("transcript").scrollTop = $("transcript").scrollHeight;
-    const item = { who, text, time: new Date().toISOString() };
-    sessionMessages.push(item);
-    if (save && currentSession) currentSession.messages = sessionMessages;
+    if (save) {
+      const item = { who, text, time: new Date().toISOString() };
+      sessionMessages.push(item);
+      if (currentSession) currentSession.messages = sessionMessages;
+    }
   }
 
   function setListening(on) {
@@ -453,6 +459,7 @@
     sessionMessages = [];
   }
 
+  /* ---- Audio Recording & Transcription ---- */
   function stopRecognition() {
     if (recordTimer) {
       clearTimeout(recordTimer);
@@ -495,9 +502,15 @@
       const type = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
         : "";
-      mediaRecorder = type
-        ? new MediaRecorder(mediaStream, { mimeType: type })
-        : new MediaRecorder(mediaStream);
+      const recorderOptions = { audioBitsPerSecond: AUDIO_BITRATE_BPS };
+      if (type) recorderOptions.mimeType = type;
+      try {
+        mediaRecorder = new MediaRecorder(mediaStream, recorderOptions);
+      } catch {
+        mediaRecorder = type
+          ? new MediaRecorder(mediaStream, { mimeType: type })
+          : new MediaRecorder(mediaStream);
+      }
       mediaRecorder.ondataavailable = (e) => {
         if (e.data?.size) audioChunks.push(e.data);
       };
@@ -605,6 +618,7 @@
     }
   }
 
+  /* ---- Text-to-Speech ---- */
   function loadVoices() {
     voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
     const select = $("voiceSelect");
@@ -622,6 +636,9 @@
   function speak(text, { fromQuickPhrase = false } = {}) {
     text = (text || "").trim();
     if (!text) return;
+    if (listening) {
+      stopRecognition();
+    }
     if (fromQuickPhrase) {
       triggerFeedback("quickPhrase", "Frasa cepat dipilih");
     }
@@ -650,11 +667,21 @@
     $("replyInput").value = "";
   }
 
+  /* ---- Quick Phrases & History ---- */
   function renderPhrases() {
-    const custom = safeRead(STORAGE.phrases, []);
-    const all = [...defaults, ...custom];
+    const custom = safeRead(STORAGE.phrases, []).filter(
+      (item) => typeof item === "string" && item.trim()
+    );
+    const seen = new Set();
+    const all = [];
+    for (const phrase of [...custom.slice().reverse(), ...defaults]) {
+      const clean = phrase.trim();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      all.push(clean);
+    }
     $("phraseChips").innerHTML = "";
-    all.slice(0, 14).forEach((text) => {
+    all.forEach((text) => {
       const b = document.createElement("button");
       b.className = "phrase";
       b.textContent = text;
@@ -708,6 +735,7 @@
     });
   }
 
+  /* ---- Auth, Theme & Settings Modal ---- */
   function getAuthSession() {
     const session = safeRead(STORAGE.authSession, null);
     return session && typeof session.email === "string" && session.email.trim() ? session : null;
@@ -939,6 +967,7 @@
     });
   }
 
+  /* ---- Initialization ---- */
   function init() {
     const activeSession = ensureAuthenticated();
     if (!activeSession) return;
@@ -963,7 +992,7 @@
     $("addPhrase").addEventListener("click", () => {
       const v = $("newPhrase").value.trim();
       if (!v) return;
-      const a = safeRead(STORAGE.phrases, []);
+      const a = safeRead(STORAGE.phrases, []).filter((item) => item !== v);
       a.push(v);
       safeWrite(STORAGE.phrases, a);
       $("newPhrase").value = "";
