@@ -1,11 +1,10 @@
 # AGENT.md — VoxTex: alur auth, sesi, dan batas keamanan
 
-> **⚠️ UNTUK TEMAN YANG MENGERJAKAN LOGIN/REGISTER**
-> Baca `fix.md` sebelum menyentuh kode. Isinya 15 temuan audit terbaru yang
-> **belum diperbaiki** (5 harus, 8 sebaiknya, 2 opsional), lengkap dengan file,
-> baris, dampak, dan cara perbaikan. Jangan menganggap repo ini aman untuk
-> dipakai publik sampai temuan **Must fix** (1–5) selesai. Setelah memperbaiki,
-> jalankan `node --test tests/record.test.mjs` dan `node tests/verify-auth.mjs`.
+> **Catatan untuk pengerjaan login/register**
+> Seluruh 15 temuan audit di `fix.md` sudah diperbaiki di `development`.
+> Tetap ikuti kontrak sesi/keamanan di dokumen ini saat membangun backend
+> login/register, dan setelah perubahan jalankan
+> `node --test tests/record.test.mjs` serta `node tests/verify-auth.mjs`.
 
 Dokumen ini untuk siapa pun (manusia atau agen) yang melanjutkan VoxTex.
 Login/register belum jadi. Yang sudah ada adalah **wadah**: sesi, hook auth,
@@ -19,7 +18,7 @@ bawah tanpa memperbarui dokumen ini.
 | `transcription/record.php` | Satu-satunya endpoint yang memegang API key dan memanggil Deepgram |
 | `lib/guard.php` | Lokasi kunci, sesi, hook auth, rate limit, deteksi audio, debug |
 | `session.php` | `GET` cek sesi, `POST ?action=logout` |
-| `router.php` | Blokir `/.git`, `/.deepgram_key`, `debug-*`, `tests/`, `scripts/`, `lib/` |
+| `router.php` | Blokir `/.git`, `/.deepgram_key`, `debug-*`, `tests/`, `scripts/`, `lib/`, `AGENT.md`, `fix.md`, `README.md`, `serve.sh`, `router.php`, `.md/.sh/.py` |
 | `serve.sh` | PHP dev server `127.0.0.1:8080` + batas upload |
 | `scripts/dev-https.sh` | TLS socat `:8443` → PHP `127.0.0.1:8080` |
 | `login/index.html` / `login/login.js` / `login/login.css` | Form login, register, lupa sandi; backend menyusul |
@@ -125,8 +124,11 @@ mentah.
 ## Rate limit
 
 `vxt_rate_limit($bucket)` di `lib/guard.php` memakai fixed window per IP.
-Default 20 permintaan / 60 detik, dapat diubah lewat env. `transcription/record.php`
-memanggilnya sebelum validasi apa pun dan membalas `429` + `Retry-After`.
+Default 20 permintaan / 60 detik, dapat diubah lewat env. Saat
+`VOXTEX_REQUIRE_AUTH=1`, `transcription/record.php` memeriksa sesi lebih dulu
+dan memakai bucket terpisah (`record-unauth`) untuk request tanpa login agar
+tidak mengunci kuota pengguna yang sudah masuk (`record`), lalu membalas `429`
++ `Retry-After` bila batas terlampaui.
 
 Keterbatasan yang perlu diketahui:
 
@@ -142,7 +144,7 @@ Keterbatasan yang perlu diketahui:
 | Variabel | Default | Fungsi |
 |---|---|---|
 | `VOXTEX_KEY_FILE` | `~/.config/voxtex/deepgram_key` | Lokasi API key Deepgram |
-| `VOXTEX_STATE_DIR` | `/tmp/voxtex-state-<uid>` | Rate limit + debug, mode 0700 |
+| `VOXTEX_STATE_DIR` | `~/.cache/voxtex` | Rate limit + debug, mode 0700 (dengan cek kepemilikan) |
 | `VOXTEX_DEBUG` | aktif | `0` mematikan simpan audio/respons debug |
 | `VOXTEX_REQUIRE_AUTH` | `0` | `1` mewajibkan sesi di `transcription/record.php` |
 | `VOXTEX_RATE_LIMIT` | `20` | Maksimum request per window |
@@ -163,7 +165,7 @@ Keterbatasan yang perlu diketahui:
    `innerHTML`. Jangan ubah ke `innerHTML`.
 5. Jangan menaruh password, token, atau hash di `localStorage`.
 6. Cookie sesi: `HttpOnly`, `SameSite=Lax`, `Secure` saat HTTPS.
-7. Upload audio: maksimal 8 MB, hanya tipe audio, dicek dari magic bytes.
+7. Upload audio: maksimal 3 MB (~3 menit Opus), hanya tipe audio, dicek dari magic bytes.
 8. Kalau menambah endpoint baru, panggil `vxt_rate_limit()` dan (bila perlu)
    `vxt_current_user()`.
 
@@ -175,11 +177,12 @@ lakukan di level aplikasi sebelum menulis, dan tetap sediakan tombol hapus.
 
 ## Debug dan SQLite
 
-Debug audio/JSON sekarang di `/tmp/voxtex-state-<uid>/debug/` (0600). SQLite
-belum dipakai: artefak ini hanya untuk diagnostik terakhir dan tidak perlu
-skema. Kalau nanti riwayat perlu lintas perangkat atau analisis, tambahkan
-SQLite dengan `PDO` dan prepared statement; jangan menyimpan audio mentah
-tanpa persetujuan pengguna.
+Debug audio/JSON sekarang di `~/.cache/voxtex/debug/` (0600); upload baru
+menghapus `last-upload.*` sebelumnya dan file debug kedaluwarsa (> 24 jam)
+dibersihkan otomatis. SQLite belum dipakai: artefak ini hanya untuk diagnostik
+terakhir dan tidak perlu skema. Kalau nanti riwayat perlu lintas perangkat atau
+analisis, tambahkan SQLite dengan `PDO` dan prepared statement; jangan menyimpan
+audio mentah tanpa persetujuan pengguna.
 
 ## Menjalankan tes
 
