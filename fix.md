@@ -1,41 +1,40 @@
-# fix.md — Temuan audit (belum diperbaiki)
+# fix.md — Temuan audit (semua diperbaiki)
 
 Dibuat: 2026-12-10
 Branch asal: `feature/database`
 Branch kerja: `fix/temuan-audit`
 Setelah merge: `merge/audit-ke-development` → `development`
 
-**Status: belum ada yang diperbaiki.** Ini daftar kerja untuk teman yang
-mengerjakan login/register. Baca dulu sebelum menyentuh `home/home.js`,
-`transcription/record.php`, `lib/guard.php`, atau `scripts/dev-https.sh`.
+**Status: seluruh 15 temuan (5 Must, 8 Should, 2 Nice) telah diperbaiki di `development`.**
+Daftar di bawah dipertahankan sebagai catatan audit dan referensi regresi.
 
 Setelah refactor `development`, file berpindah: `index.html` → `home/`,
 `auth.js` → `login/login.js`, `record.php` → `transcription/record.php`,
-dan `check.js` dihapus. Nomor baris di bawah sudah disesuaikan.
+dan `check.js` dihapus.
 
 Temuan lama (kunci API di webroot, debug publik, HTTP, open redirect,
-riwayat polos, tes endpoint) sudah tertutup. Yang di bawah ini temuan baru
-dari audit ulang.
+riwayat polos, tes endpoint) sudah tertutup, dan seluruh 15 temuan dari audit
+ulang berikut juga sudah diperbaiki.
 
 ## Ringkasan
 
 | # | Prioritas | Temuan | File |
 |---|---|---|---|
-| 1 | Must | Mikrofon tetap merekam saat "Bicara" | `home/home.js:15, 262-290` |
-| 2 | Must | Frasa kustom tidak pernah muncul | `home/home.js:304` |
-| 3 | Must | Riwayat lama masuk ke sesi baru | `home/home.js:66-79` |
-| 4 | Must | Batas 3 menit tidak ditegakkan server | `lib/guard.php:13`, `transcription/record.php:76` |
-| 5 | Must | TLS dev bisa mem-proxy layanan lain | `scripts/dev-https.sh:57-80` |
-| 6 | Should | State dir `/tmp` bisa didahului user lain | `lib/guard.php:31-46` |
-| 7 | Should | Rate limit sebelum cek login | `transcription/record.php:25, 32` |
-| 8 | Should | Audio debug lama tidak dihapus | `lib/guard.php:264-280` |
-| 9 | Should | `/AGENT.md` disajikan publik | `router.php:15` |
-| 10 | Should | Sertifikat server tidak ikut dibuat ulang | `scripts/dev-https.sh:26-44` |
+| 1 | ~~Must~~ Selesai | Mikrofon tetap merekam saat "Bicara" | `home/home.js` (`speak()` memanggil `stopRecognition()`) |
+| 2 | ~~Must~~ Selesai | Frasa kustom tidak pernah muncul | `home/home.js` (`renderPhrases()` menaruh frasa kustom paling depan tanpa terpotong) |
+| 3 | ~~Must~~ Selesai | Riwayat lama masuk ke sesi baru | `home/home.js` (`addMessage()` hanya push `sessionMessages` saat `save=true`) |
+| 4 | ~~Must~~ Selesai | Batas 3 menit tidak ditegakkan server | `lib/guard.php` (`VXT_MAX_AUDIO_BYTES = 3 MiB`), `home/home.js` (`audioBitsPerSecond: 64000`) |
+| 5 | ~~Must~~ Selesai | TLS dev bisa mem-proxy layanan lain | `scripts/dev-https.sh` (cek port & `kill -0 $PHP_PID` + validasi `/session.php`) |
+| 6 | ~~Should~~ Selesai | State dir `/tmp` bisa didahului user lain | `lib/guard.php` (default `~/.cache/voxtex` + cek symlink & `fileowner()`) |
+| 7 | ~~Should~~ Selesai | Rate limit sebelum cek login | `transcription/record.php` (cek auth dulu + bucket terpisah `record-unauth`) |
+| 8 | ~~Should~~ Selesai | Audio debug lama tidak dihapus | `lib/guard.php` (hapus `last-upload.*` lama + pruning > 24 jam) |
+| 9 | ~~Should~~ Selesai | `/AGENT.md` disajikan publik | `router.php` (blokir `AGENT.md`, `fix.md`, `README.md`, `serve.sh`, `router.php`, `.md/.sh/.py`) |
+| 10 | ~~Should~~ Selesai | Sertifikat server tidak ikut dibuat ulang | `scripts/dev-https.sh` (`CA_CREATED=1` memaksa regenerasi `server.crt`) |
 | 11 | ~~Should~~ Selesai | `manifest.webmanifest` / `sw.js` hilang | — (refactor `development`) |
 | 12 | ~~Should~~ Selesai | `check.js` duplikat 173 baris | — (dihapus `development`) |
-| 13 | Should | Autokorelasi O(n²) di eksperimen | `transcription/analyze_audio.py:61` |
-| 14 | Nice | Flag PHP ditulis dua kali | `serve.sh:9-13`, `scripts/dev-https.sh:57-62` |
-| 15 | Nice | Tes menulis file ke root repo | `tests/record.test.mjs:170-171` |
+| 13 | ~~Should~~ Selesai | Autokorelasi O(n²) di eksperimen | `transcription/analyze_audio.py` (autokorelasi FFT $O(n \log n)$ + fix pembagian `/ 1000`) |
+| 14 | ~~Nice~~ Selesai | Flag PHP ditulis dua kali | `scripts/dev-https.sh` memanggil `serve.sh` sebagai satu sumber flag |
+| 15 | ~~Nice~~ Selesai | Tes menulis file ke root repo | `tests/record.test.mjs` (cleanup via `after()` + `process.on("exit")` + `finally`) |
 
 ---
 
