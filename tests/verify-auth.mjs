@@ -159,7 +159,7 @@ function startStaticAndMockServer() {
         return;
       }
 
-      const relPath = pathname === "/" ? "auth.html" : pathname.replace(/^\/+/, "");
+      const relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
       const targetPath = path.resolve(ROOT_DIR, relPath);
       if (targetPath !== ROOT_DIR && !targetPath.startsWith(ROOT_DIR + path.sep)) {
         res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
@@ -374,12 +374,15 @@ class BiDiSession {
     });
   }
 
-  async navigate(url) {
+  async navigate(url, { waitForAuth = true } = {}) {
     await this.send("browsingContext.navigate", {
       context: this.contextId,
       url,
       wait: "interactive"
     });
+    if (!waitForAuth) {
+      return;
+    }
     await this.waitFor(
       `document.readyState !== "loading" &&
        Boolean(window.VextexAuth) &&
@@ -1391,14 +1394,15 @@ async function runSuite() {
     assert.equal(regValidation.aAriaHidden, "true");
     assert.equal(regValidation.swIsTxr, true);
 
-    // 9d. Override window.VEXTEX_AUTH_CONFIG with mock local endpoints
+    // 9d. Override window.VEXTEX_AUTH_CONFIG with mock local endpoints (disable redirect during sequential mock tests)
     await primarySession.evalJson(`(() => {
       window.VEXTEX_AUTH_CONFIG = {
         endpoints: {
           login: "/mock/login",
           register: "/mock/register",
           forgotPassword: "/mock/forgot"
-        }
+        },
+        redirectOnSuccess: ""
       };
       return window.VextexAuth.getConfig();
     })()`);
@@ -1492,7 +1496,230 @@ async function runSuite() {
     recordPass("9. Endpoint config, inline feedback, OAuth info, mock HTTP & Register retention");
 
     // -----------------------------------------------------------------------
-    // 10. Zero Console & Uncaught Page Errors
+    // 10. End-to-End Auth Guard, Local Register/Login, Settings Overlay & Logout
+    // -----------------------------------------------------------------------
+    // Clear any session stored by mock login in Check 9f
+    await primarySession.evalJson(`(() => {
+      localStorage.removeItem("vextex_auth_session_v1");
+      localStorage.removeItem("vextex_auth_users_v1");
+      localStorage.setItem("voxtex_welcomed_v1", "1");
+      return true;
+    })()`);
+
+    // 10a. Unauthenticated visit to root (index.html) must redirect to auth.html
+    await primarySession.navigate(`${srv.baseUrl}/`);
+    await primarySession.waitFor(
+      `window.location.pathname.endsWith("/auth.html") && Boolean(document.getElementById("a-form"))`,
+      3000,
+      25,
+      "unauthenticated redirect from / to /auth.html"
+    );
+
+    // 10a-ii. Built-in testing account (tester@vextex.id / vextex123) works without prior registration
+    await primarySession.evalJson(`(() => {
+      document.getElementById("login-email").value = "tester@vextex.id";
+      document.getElementById("login-password").value = "salah123";
+      document.getElementById("login-submit").click();
+      return true;
+    })()`);
+    await primarySession.waitFor(
+      `document.getElementById("login-feedback").getAttribute("data-state") === "error"`,
+      3000,
+      25,
+      "built-in test account wrong password error"
+    );
+
+    await primarySession.evalJson(`(() => {
+      document.getElementById("login-password").value = "vextex123";
+      document.getElementById("login-submit").click();
+      return true;
+    })()`);
+    await primarySession.waitFor(
+      `window.location.pathname.endsWith("/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      3000,
+      25,
+      "built-in test account redirect to /index.html"
+    );
+
+    const testAccountUi = await primarySession.evalJson(`(() => {
+      document.getElementById("settingsBtn").click();
+      const info = {
+        name: document.getElementById("accountName").textContent.trim(),
+        email: document.getElementById("accountEmail").textContent.trim()
+      };
+      document.getElementById("logoutBtn").click();
+      return info;
+    })()`);
+    assert.equal(testAccountUi.name, "Tester VEXTEX");
+    assert.equal(testAccountUi.email, "tester@vextex.id");
+
+    await primarySession.waitFor(
+      `window.location.pathname.endsWith("/auth.html") && Boolean(document.getElementById("a-form"))`,
+      3000,
+      25,
+      "logout from built-in test account back to /auth.html"
+    );
+
+    // 10b. Register locally -> redirects to index.html (beranda)
+    await switchAndWait(primarySession, "#switch-c1 .switch-btn");
+    await primarySession.evalJson(`(() => {
+      document.getElementById("register-name").value = "Siti Rahma";
+      document.getElementById("register-email").value = "siti@vextex.id";
+      document.getElementById("register-password").value = "sandikuat99";
+      document.getElementById("register-submit").click();
+      return true;
+    })()`);
+    await primarySession.waitFor(
+      `window.location.pathname.endsWith("/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      3000,
+      25,
+      "post-register redirect to /index.html"
+    );
+
+    // 10c. Verify topbar has Pengaturan button (no #themeBtn) and Settings overlay works
+    const homeHeader = await primarySession.evalJson(`(() => {
+      return {
+        hasThemeBtn: Boolean(document.getElementById("themeBtn")),
+        hasSettingsBtn: Boolean(document.getElementById("settingsBtn")),
+        settingsText: document.getElementById("settingsBtn")?.textContent?.trim() || "",
+        hasHelpBtn: Boolean(document.getElementById("helpBtn"))
+      };
+    })()`);
+    assert.equal(homeHeader.hasThemeBtn, false, "Old #themeBtn must be replaced by #settingsBtn");
+    assert.equal(homeHeader.hasSettingsBtn, true, "Header must contain #settingsBtn");
+    assert.ok(homeHeader.settingsText.includes("Pengaturan"), "Settings button must display 'Pengaturan'");
+    assert.equal(homeHeader.hasHelpBtn, true, "Header must keep #helpBtn");
+
+    await primarySession.evalJson(`(() => {
+      document.getElementById("settingsBtn").click();
+      return true;
+    })()`);
+
+    const settingsOpen = await primarySession.evalJson(`(() => {
+      const modal = document.getElementById("settingsModal");
+      return {
+        isHidden: modal.classList.contains("hidden"),
+        expanded: document.getElementById("settingsBtn").getAttribute("aria-expanded"),
+        accountName: document.getElementById("accountName").textContent.trim(),
+        accountEmail: document.getElementById("accountEmail").textContent.trim(),
+        themeButtons: document.querySelectorAll(".theme-option").length,
+        hasLogoutBtn: Boolean(document.getElementById("logoutBtn"))
+      };
+    })()`);
+    assert.equal(settingsOpen.isHidden, false, "#settingsModal must open when #settingsBtn is clicked");
+    assert.equal(settingsOpen.expanded, "true");
+    assert.equal(settingsOpen.accountName, "Siti Rahma");
+    assert.equal(settingsOpen.accountEmail, "siti@vextex.id");
+    assert.equal(settingsOpen.themeButtons, 3, "Settings overlay must expose 3 theme options");
+    assert.equal(settingsOpen.hasLogoutBtn, true, "Settings overlay must include Logout button");
+
+    // 10d. Switch themes inside Settings overlay and confirm body + #themeSelect stay synced
+    await primarySession.evalJson(`(() => {
+      document.querySelector('.theme-option[data-theme-option="dark"]').click();
+      return true;
+    })()`);
+    const darkThemeState = await primarySession.evalJson(`(() => ({
+      bodyDark: document.body.classList.contains("dark"),
+      bodyHigh: document.body.classList.contains("high"),
+      selectVal: document.getElementById("themeSelect").value,
+      darkPressed: document.querySelector('.theme-option[data-theme-option="dark"]').getAttribute("aria-pressed"),
+      lightPressed: document.querySelector('.theme-option[data-theme-option="light"]').getAttribute("aria-pressed")
+    }))()`);
+    assert.equal(darkThemeState.bodyDark, true);
+    assert.equal(darkThemeState.bodyHigh, false);
+    assert.equal(darkThemeState.selectVal, "dark");
+    assert.equal(darkThemeState.darkPressed, "true");
+    assert.equal(darkThemeState.lightPressed, "false");
+
+    // Close Settings via Escape & verify focus restored to #settingsBtn
+    await primarySession.pressKey(KEY.ESCAPE);
+    const settingsClosed = await primarySession.evalJson(`(() => ({
+      isHidden: document.getElementById("settingsModal").classList.contains("hidden"),
+      activeId: document.activeElement?.id || null
+    }))()`);
+    assert.equal(settingsClosed.isHidden, true, "Escape must close #settingsModal");
+    assert.equal(settingsClosed.activeId, "settingsBtn", "Closing #settingsModal must restore focus to #settingsBtn");
+
+    // Reopen, test High-Contrast theme + backdrop click close
+    await primarySession.evalJson(`(() => {
+      document.getElementById("settingsBtn").click();
+      document.querySelector('.theme-option[data-theme-option="high"]').click();
+      return true;
+    })()`);
+    const highThemeState = await primarySession.evalJson(`(() => ({
+      bodyDark: document.body.classList.contains("dark"),
+      bodyHigh: document.body.classList.contains("high"),
+      selectVal: document.getElementById("themeSelect").value
+    }))()`);
+    assert.equal(highThemeState.bodyDark, false);
+    assert.equal(highThemeState.bodyHigh, true);
+    assert.equal(highThemeState.selectVal, "high");
+
+    await primarySession.clickAt(10, 10);
+    const closedByBackdrop = await primarySession.evalJson(`(() => ({
+      isHidden: document.getElementById("settingsModal").classList.contains("hidden")
+    }))()`);
+    assert.equal(closedByBackdrop.isHidden, true, "Backdrop click must close #settingsModal");
+
+    // 10e. Authenticated visit to /auth.html must auto-redirect straight to /index.html
+    await primarySession.navigate(`${srv.baseUrl}/auth.html`, { waitForAuth: false });
+    await primarySession.waitFor(
+      `window.location.pathname.endsWith("/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      3000,
+      25,
+      "authenticated auto-redirect from /auth.html to /index.html"
+    );
+
+    // 10f. Logout from Settings overlay -> clears session & redirects to /auth.html
+    await primarySession.evalJson(`(() => {
+      document.getElementById("settingsBtn").click();
+      document.getElementById("logoutBtn").click();
+      return true;
+    })()`);
+    await primarySession.waitFor(
+      `window.location.pathname.endsWith("/auth.html") && Boolean(document.getElementById("a-form"))`,
+      3000,
+      25,
+      "logout redirect to /auth.html"
+    );
+
+    // 10g. After logout, visiting / redirects back to /auth.html; wrong password errors; valid login enters /index.html
+    await primarySession.navigate(`${srv.baseUrl}/`);
+    await primarySession.waitFor(
+      `window.location.pathname.endsWith("/auth.html") && Boolean(document.getElementById("a-form"))`,
+      3000,
+      25,
+      "post-logout redirect from / to /auth.html"
+    );
+
+    await primarySession.evalJson(`(() => {
+      document.getElementById("login-email").value = "siti@vextex.id";
+      document.getElementById("login-password").value = "salahpassword";
+      document.getElementById("login-submit").click();
+      return true;
+    })()`);
+    await primarySession.waitFor(
+      `document.getElementById("login-feedback").getAttribute("data-state") === "error"`,
+      3000,
+      25,
+      "wrong password inline error"
+    );
+
+    await primarySession.evalJson(`(() => {
+      document.getElementById("login-password").value = "sandikuat99";
+      document.getElementById("login-submit").click();
+      return true;
+    })()`);
+    await primarySession.waitFor(
+      `window.location.pathname.endsWith("/index.html") && Boolean(document.getElementById("settingsBtn"))`,
+      3000,
+      25,
+      "valid local login redirect to /index.html"
+    );
+    recordPass("10. Auth guard (/ -> auth.html), local register/login, Settings overlay (Theme + Logout) & auto-redirect");
+
+    // -----------------------------------------------------------------------
+    // 11. Zero Console & Uncaught Page Errors
     // -----------------------------------------------------------------------
     const allConsoleErrors = [
       ...primarySession.consoleErrors,
@@ -1513,7 +1740,7 @@ async function runSuite() {
       0,
       `Expected 0 uncaught page errors, got ${allPageErrors.length}: ${allPageErrors.join(" | ")}`
     );
-    recordPass("10. Zero console errors and zero uncaught page errors");
+    recordPass("11. Zero console errors and zero uncaught page errors");
 
     console.log(`\nALL ${results.length} CHECK CATEGORIES PASSED.`);
   } finally {

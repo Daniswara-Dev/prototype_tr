@@ -1,6 +1,9 @@
 (() => {
   "use strict";
 
+  const AUTH_SESSION_KEY = "vextex_auth_session_v1";
+  const AUTH_USERS_KEY = "vextex_auth_users_v1";
+
   const DEFAULT_AUTH_CONFIG = {
     endpoints: {
       login: "",
@@ -17,7 +20,15 @@
       "Accept": "application/json"
     },
     credentials: "same-origin",
-    redirectOnSuccess: ""
+    redirectOnSuccess: "./index.html",
+    localAuthFallback: true,
+    testAccounts: [
+      {
+        name: "Tester VEXTEX",
+        email: "tester@vextex.id",
+        password: "vextex123"
+      }
+    ]
   };
 
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -69,6 +80,106 @@
     const existing = isPlainObject(window.VEXTEX_AUTH_CONFIG) ? window.VEXTEX_AUTH_CONFIG : {};
     window.VEXTEX_AUTH_CONFIG = deepMerge(existing, partial);
     return getConfig();
+  }
+
+  function getSession() {
+    try {
+      const raw = window.localStorage.getItem(AUTH_SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.email === "string" && parsed.email.trim()) {
+        return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveSession(user, source) {
+    const email = String(user?.email || "").trim().toLowerCase();
+    if (!email) return null;
+    const fallbackName = email.split("@")[0] || "Pengguna";
+    const name = String(user?.name || "").trim() || fallbackName;
+    const session = {
+      name,
+      email,
+      source: source || "local",
+      loggedInAt: new Date().toISOString()
+    };
+    try {
+      window.localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+    } catch {
+      // Ignore storage quota errors
+    }
+    return session;
+  }
+
+  function clearSession() {
+    try {
+      window.localStorage.removeItem(AUTH_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function readLocalUsers() {
+    try {
+      const raw = window.localStorage.getItem(AUTH_USERS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeLocalUsers(users) {
+    try {
+      window.localStorage.setItem(AUTH_USERS_KEY, JSON.stringify(users));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function hashPassword(password, email) {
+    const input = `vextex:${String(email || "").trim().toLowerCase()}:${String(password || "")}`;
+    if (window.crypto && window.crypto.subtle && typeof TextEncoder === "function") {
+      try {
+        const bytes = new TextEncoder().encode(input);
+        const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+        return (
+          "sha256:" +
+          Array.from(new Uint8Array(digest))
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join("")
+        );
+      } catch {
+        // Fallback below
+      }
+    }
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < input.length; i += 1) {
+      const ch = input.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 0x01000193);
+      h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
+    }
+    return `fnv:${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
+  }
+
+  function redirectIfAuthenticated() {
+    const session = getSession();
+    if (!session) return false;
+    const config = getConfig();
+    const target =
+      (typeof config.redirectOnSuccess === "string" && config.redirectOnSuccess.trim()) ||
+      "./index.html";
+    if (target) {
+      window.location.replace(target);
+      return true;
+    }
+    return false;
   }
 
   function parseTimeTokenToMs(token) {
@@ -461,7 +572,7 @@
     });
     const shouldNavigate = window.dispatchEvent(evt);
     if (shouldNavigate) {
-      window.location.assign(redirectUrl);
+      window.location.replace(redirectUrl);
     }
   }
 
@@ -653,11 +764,76 @@
         const config = getConfig();
         const endpoint = typeof config.endpoints?.login === "string" ? config.endpoints.login.trim() : "";
         if (!endpoint) {
-          setFeedback(
-            loginFeedback,
-            "info",
-            "Endpoint login belum dikonfigurasi. Atur VEXTEX_AUTH_CONFIG.endpoints.login untuk terhubung ke backend."
-          );
+          if (config.localAuthFallback === false) {
+            setFeedback(
+              loginFeedback,
+              "info",
+              "Endpoint login belum dikonfigurasi. Atur VEXTEX_AUTH_CONFIG.endpoints.login untuk terhubung ke backend."
+            );
+            return;
+          }
+
+          setSubmitting(loginForm, loginSubmit, true);
+          try {
+            const normalizedEmail = email.toLowerCase();
+            const users = readLocalUsers();
+            const matchedUser = users.find(
+              (u) => u && typeof u.email === "string" && u.email.toLowerCase() === normalizedEmail
+            );
+            const testAccounts = Array.isArray(config.testAccounts) ? config.testAccounts : [];
+            const matchedTestAccount = !matchedUser
+              ? testAccounts.find(
+                  (u) => u && typeof u.email === "string" && u.email.toLowerCase() === normalizedEmail
+                )
+              : null;
+
+            if (!matchedUser && !matchedTestAccount) {
+              setFeedback(
+                loginFeedback,
+                "error",
+                "Akun belum terdaftar. Silakan klik DAFTAR untuk membuat akun terlebih dahulu."
+              );
+              return;
+            }
+
+            if (matchedUser) {
+              const passwordHash = await hashPassword(password, normalizedEmail);
+              if (matchedUser.passwordHash !== passwordHash) {
+                setFeedback(loginFeedback, "error", "Kata sandi salah. Silakan periksa kembali.");
+                loginPassword?.focus({ preventScroll: true });
+                return;
+              }
+              const session = saveSession(
+                { name: matchedUser.name, email: matchedUser.email },
+                "local"
+              );
+              setFeedback(
+                loginFeedback,
+                "success",
+                "Berhasil masuk ke akun VEXTEX. Mengalihkan ke beranda..."
+              );
+              handleAuthSuccess("login", { user: session }, config);
+              return;
+            }
+
+            if (matchedTestAccount.password !== password) {
+              setFeedback(loginFeedback, "error", "Kata sandi salah. Silakan periksa kembali.");
+              loginPassword?.focus({ preventScroll: true });
+              return;
+            }
+            const session = saveSession(
+              { name: matchedTestAccount.name, email: matchedTestAccount.email },
+              "local-test"
+            );
+            setFeedback(
+              loginFeedback,
+              "success",
+              "Berhasil masuk ke akun VEXTEX. Mengalihkan ke beranda..."
+            );
+            handleAuthSuccess("login", { user: session }, config);
+          } finally {
+            setSubmitting(loginForm, loginSubmit, false);
+          }
           return;
         }
 
@@ -670,6 +846,13 @@
             setFeedback(loginFeedback, "error", result.error);
             return;
           }
+          saveSession(
+            {
+              name: result.data?.user?.name || email.split("@")[0],
+              email: result.data?.user?.email || email
+            },
+            "api"
+          );
           setFeedback(
             loginFeedback,
             "success",
@@ -730,11 +913,61 @@
         const config = getConfig();
         const endpoint = typeof config.endpoints?.register === "string" ? config.endpoints.register.trim() : "";
         if (!endpoint) {
-          setFeedback(
-            registerFeedback,
-            "info",
-            "Endpoint pendaftaran belum dikonfigurasi. Atur VEXTEX_AUTH_CONFIG.endpoints.register untuk terhubung ke backend."
-          );
+          if (config.localAuthFallback === false) {
+            setFeedback(
+              registerFeedback,
+              "info",
+              "Endpoint pendaftaran belum dikonfigurasi. Atur VEXTEX_AUTH_CONFIG.endpoints.register untuk terhubung ke backend."
+            );
+            return;
+          }
+
+          setSubmitting(registerForm, registerSubmit, true);
+          try {
+            const normalizedEmail = email.toLowerCase();
+            const users = readLocalUsers();
+            const testAccounts = Array.isArray(config.testAccounts) ? config.testAccounts : [];
+            const exists =
+              users.some(
+                (u) => u && typeof u.email === "string" && u.email.toLowerCase() === normalizedEmail
+              ) ||
+              testAccounts.some(
+                (u) => u && typeof u.email === "string" && u.email.toLowerCase() === normalizedEmail
+              );
+            if (exists) {
+              setFeedback(
+                registerFeedback,
+                "error",
+                "Email sudah terdaftar. Silakan masuk menggunakan akun Anda."
+              );
+              registerEmail?.focus({ preventScroll: true });
+              return;
+            }
+            const passwordHash = await hashPassword(password, normalizedEmail);
+            users.push({
+              name,
+              email: normalizedEmail,
+              passwordHash,
+              createdAt: new Date().toISOString()
+            });
+            if (!writeLocalUsers(users)) {
+              setFeedback(
+                registerFeedback,
+                "error",
+                "Gagal menyimpan data akun di browser. Periksa ruang penyimpanan perangkat."
+              );
+              return;
+            }
+            const session = saveSession({ name, email: normalizedEmail }, "local");
+            setFeedback(
+              registerFeedback,
+              "success",
+              "Pendaftaran berhasil! Mengalihkan ke beranda..."
+            );
+            handleAuthSuccess("register", { user: session }, config);
+          } finally {
+            setSubmitting(registerForm, registerSubmit, false);
+          }
           return;
         }
 
@@ -747,6 +980,13 @@
             setFeedback(registerFeedback, "error", result.error);
             return;
           }
+          saveSession(
+            {
+              name: result.data?.user?.name || name,
+              email: result.data?.user?.email || email
+            },
+            "api"
+          );
           setFeedback(
             registerFeedback,
             "success",
@@ -865,6 +1105,10 @@
   }
 
   function init() {
+    if (redirectIfAuthenticated()) {
+      return;
+    }
+
     const { switchBtns } = getElements();
     switchBtns.forEach((btn) => {
       btn.addEventListener("click", switchMode);
@@ -874,11 +1118,17 @@
     setupForgotModal();
     setupForms();
     syncAccessibility();
+
+    window.addEventListener("pageshow", () => {
+      redirectIfAuthenticated();
+    });
   }
 
   window.VextexAuth = {
     getConfig,
     setConfig,
+    getSession,
+    clearSession,
     getMode: () => currentMode,
     switchMode
   };
