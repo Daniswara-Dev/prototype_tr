@@ -22,15 +22,21 @@ if ($origin !== '') {
     }
 }
 
+// Auth hook: cek sebelum rate limit 'record' agar request tanpa login
+// tidak menghabiskan kuota pengguna yang sudah login.
+if (vxt_auth_required() && vxt_current_user() === null) {
+    $unauthLimit = vxt_rate_limit('record-unauth');
+    if (!$unauthLimit['allowed']) {
+        header('Retry-After: ' . $unauthLimit['retry_after']);
+        vxt_respond(['error' => 'Terlalu banyak permintaan. Coba lagi dalam ' . $unauthLimit['retry_after'] . ' detik.'], 429);
+    }
+    vxt_respond(['error' => 'Silakan masuk terlebih dahulu.'], 401);
+}
+
 $limit = vxt_rate_limit('record');
 if (!$limit['allowed']) {
     header('Retry-After: ' . $limit['retry_after']);
     vxt_respond(['error' => 'Terlalu banyak permintaan. Coba lagi dalam ' . $limit['retry_after'] . ' detik.'], 429);
-}
-
-// Auth hook: aktifkan dengan VOXTEX_REQUIRE_AUTH=1 setelah login siap.
-if (vxt_auth_required() && vxt_current_user() === null) {
-    vxt_respond(['error' => 'Silakan masuk terlebih dahulu.'], 401);
 }
 
 $keyFile = vxt_key_file();
