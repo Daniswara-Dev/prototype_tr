@@ -9,10 +9,11 @@ declare(strict_types=1);
  * hanya menyediakan wadahnya. Lihat AGENT.md untuk kontraknya.
  */
 
-// Batas audio: ~3 menit Opus/WebM. Timer 3 menit ada di sisi klien.
-const VXT_MAX_AUDIO_BYTES = 8 * 1024 * 1024;
+// Batas audio: ~3 menit Opus/WebM (64–128 kbps). Timer 3 menit juga ada di sisi klien.
+const VXT_MAX_AUDIO_BYTES = 3 * 1024 * 1024;
 const VXT_RATE_LIMIT_MAX = 20;
 const VXT_RATE_LIMIT_WINDOW = 60;
+const VXT_DEBUG_TTL_SECONDS = 86400;
 
 function vxt_uid(): string
 {
@@ -25,8 +26,32 @@ function vxt_uid(): string
     return 'user';
 }
 
+function vxt_ensure_private_dir(string $dir): bool
+{
+    if (is_link($dir)) {
+        return false;
+    }
+    if (!is_dir($dir)) {
+        if (!@mkdir($dir, 0700, true) && !is_dir($dir)) {
+            return false;
+        }
+    }
+    if (is_link($dir)) {
+        return false;
+    }
+    if (function_exists('posix_geteuid')) {
+        $uid = posix_geteuid();
+        $owner = @fileowner($dir);
+        if ($uid !== false && $owner !== false && $owner !== $uid) {
+            return false;
+        }
+    }
+    @chmod($dir, 0700);
+    return true;
+}
+
 /**
- * Folder state privat (rate limit + debug). Default di /tmp, 0700.
+ * Folder state privat (rate limit + debug). Default di ~/.cache/voxtex, mode 0700.
  */
 function vxt_state_dir(): string
 {
@@ -36,15 +61,31 @@ function vxt_state_dir(): string
     }
 
     $env = getenv('VOXTEX_STATE_DIR');
-    $dir = ($env !== false && $env !== '')
-        ? $env
-        : sys_get_temp_dir() . '/voxtex-state-' . vxt_uid();
-
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0700, true);
+    if ($env !== false && $env !== '') {
+        $candidate = rtrim($env, '/');
+    } else {
+        $xdgCache = getenv('XDG_CACHE_HOME');
+        $home = getenv('HOME');
+        if ($xdgCache !== false && $xdgCache !== '') {
+            $candidate = rtrim($xdgCache, '/') . '/voxtex';
+        } elseif ($home !== false && $home !== '') {
+            $candidate = rtrim($home, '/') . '/.cache/voxtex';
+        } else {
+            $candidate = sys_get_temp_dir() . '/voxtex-state-' . vxt_uid();
+        }
     }
-    @chmod($dir, 0700);
 
+    if (vxt_ensure_private_dir($candidate)) {
+        $dir = $candidate;
+        return $dir;
+    }
+
+    // Fallback aman bila folder tujuan dimiliki user lain atau berupa symlink.
+    error_log('VoxTex: folder state tidak aman atau tidak dapat dibuat: ' . $candidate);
+    $fallback = sys_get_temp_dir() . '/voxtex-state-' . vxt_uid() . '-' . bin2hex(random_bytes(4));
+    @mkdir($fallback, 0700, true);
+    @chmod($fallback, 0700);
+    $dir = $fallback;
     return $dir;
 }
 
@@ -254,11 +295,18 @@ function vxt_debug_enabled(): bool
 function vxt_debug_dir(): string
 {
     $dir = vxt_state_dir() . '/debug';
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0700, true);
-    }
-    @chmod($dir, 0700);
+    vxt_ensure_private_dir($dir);
     return $dir;
+}
+
+function vxt_debug_prune_stale(string $dir): void
+{
+    $cutoff = time() - VXT_DEBUG_TTL_SECONDS;
+    foreach (glob($dir . '/*') ?: [] as $file) {
+        if (is_file($file) && !is_link($file) && (@filemtime($file) ?: 0) < $cutoff) {
+            @unlink($file);
+        }
+    }
 }
 
 function vxt_debug_save_upload(string $tmpPath, string $mime): void
@@ -274,7 +322,15 @@ function vxt_debug_save_upload(string $tmpPath, string $mime): void
         'audio/mpeg' => 'mp3',
     ][$mime] ?? 'bin';
 
-    $target = vxt_debug_dir() . '/last-upload.' . $ext;
+    $dir = vxt_debug_dir();
+    vxt_debug_prune_stale($dir);
+
+    // Hapus rekaman debug lama dari format apa pun agar hanya tersisa yang terbaru.
+    foreach (glob($dir . '/last-upload.*') ?: [] as $old) {
+        @unlink($old);
+    }
+
+    $target = $dir . '/last-upload.' . $ext;
     if (@copy($tmpPath, $target)) {
         @chmod($target, 0600);
     }
@@ -285,7 +341,10 @@ function vxt_debug_save_response(string $json): void
     if (!vxt_debug_enabled()) {
         return;
     }
-    $target = vxt_debug_dir() . '/last-response.json';
+    $dir = vxt_debug_dir();
+    vxt_debug_prune_stale($dir);
+
+    $target = $dir . '/last-response.json';
     if (@file_put_contents($target, $json) !== false) {
         @chmod($target, 0600);
     }
