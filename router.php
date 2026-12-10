@@ -11,8 +11,12 @@ $path = explode('?', $uri, 2)[0];
 $path = rawurldecode($path);
 $path = preg_replace('#/+#', '/', $path) ?? '/';
 
-// Blokir file/folder tersembunyi dan folder internal, termasuk variasi //.git.
-$blocked = $path !== '/' && preg_match('#(^|/)(?:\.[^/]*|debug-[^/]*|tests|scripts|lib)(/|$)#', $path) === 1;
+// Blokir file/folder tersembunyi, folder internal, dokumen internal, dan skrip non-web.
+$blocked = $path !== '/' && (
+    preg_match('#(^|/)(?:\.[^/]*|debug-[^/]*|tests|scripts|lib)(/|$)#i', $path) === 1 ||
+    preg_match('#^/(?:AGENT\.md|fix\.md|README\.md|serve\.sh|router\.php)$#i', $path) === 1 ||
+    preg_match('#\.(?:md|sh|py)$#i', $path) === 1
+);
 
 if ($blocked) {
     http_response_code(404);
