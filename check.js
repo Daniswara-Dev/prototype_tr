@@ -1,3 +1,5 @@
+// DEPRECATED: file ini tidak dirujuk halaman mana pun. Sumber kebenaran ada
+// di blok <script> pada index.html. Jangan menambah fitur di sini.
 (() => {
 "use strict";
 const $ = id => document.getElementById(id);
